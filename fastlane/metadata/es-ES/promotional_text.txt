@@ -1,0 +1,1 @@
+Consulta cuánto duró cada viaje y qué distancia registró el coche. Puedes conservar el historial en el iPhone o enviar tus resúmenes al archivo de tu cuenta.

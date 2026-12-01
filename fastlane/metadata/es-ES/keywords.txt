@@ -1,0 +1,1 @@
+coche,vehículo,garaje,historial,recorridos,velocidad,distancia,bluetooth,opendiag

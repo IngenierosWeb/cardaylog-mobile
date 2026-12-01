@@ -21,6 +21,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
+          cache-dependency-path: android/**/*.gradle.kts
       - run: python3 scripts/check-version.py
       - run: ./gradlew :domain:test :application:test :app:assembleDebug :app:lintDebug
         working-directory: android
@@ -70,6 +72,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
+          cache-dependency-path: android/**/*.gradle.kts
       - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4
         with:
           ruby-version: '3.3'

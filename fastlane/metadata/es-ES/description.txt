@@ -1,0 +1,7 @@
+Registra los viajes de tu coche con un adaptador OpenDiag Bluetooth LE compatible. Añade tu vehículo al garaje y conecta el iPhone al adaptador. Cuando veas la velocidad del coche, puedes iniciar el registro.
+
+Al finalizar, el historial muestra la fecha, la duración y la distancia estimada a partir de las lecturas de velocidad. Si se pierde la conexión, el viaje queda marcado como interrumpido.
+
+Los viajes se guardan en el iPhone. Si tienes acceso al archivo privado de CarDayLog, puedes vincular el móvil con tu cuenta de Google, añadir el bastidor y elegir qué momento utilizas para enviar los resúmenes pendientes. Desde la app también puedes abrir el garaje y el historial de tu cuenta.
+
+El registro requiere iOS 17 o posterior, un adaptador compatible y un vehículo que proporcione la lectura OBD de velocidad.
