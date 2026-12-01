@@ -7,7 +7,7 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 
-enum class VehicleHistorySection(val label: String) { TRIPS("Viajes"), REFUELS("Repostajes"), MAINTENANCE("Mantenimiento"), DOCUMENTS("Documentos") }
+enum class VehicleHistorySection(val label: String) { TRIPS("Viajes"), REFUELS("Repostajes"), MAINTENANCE("Mantenimiento"), DOCUMENTS("Documentos"), MODULES("Diagnóstico") }
 
 data class RefuelAttachment(val path: String, val sha256: String? = null)
 

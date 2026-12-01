@@ -9,6 +9,8 @@ import javax.net.ssl.HttpsURLConnection
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
+internal class VehicleProfileUnavailable : IOException()
+
 internal class CloudArchiveFailure(val safeMessage: String) : IOException(safeMessage)
 
 internal class CloudArchiveHttp {
@@ -56,6 +58,7 @@ internal class CloudArchiveHttp {
             if (token.isNotEmpty()) current.setRequestProperty("Authorization", "Bearer $token")
             current.outputStream.use { it.write(bytes) }
             val status = current.responseCode
+            if (path == "/v1/vehicle-profile" && status == 404) throw VehicleProfileUnavailable()
             if (deviceLink && status !in setOf(200, 201)) throw AccountLinkHttpError(status)
             if (status != 200 && status != 201) throw CloudArchiveFailure(when (status) {
                 401, 403 -> "El servidor no acepta la credencial. Revisa el token."

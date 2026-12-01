@@ -8,7 +8,8 @@ platform :android do
       json_key: ENV.fetch("PLAY_KEY_FILE"),
       aab: File.expand_path("../android/app/build/outputs/bundle/release/app-release.aab", __dir__),
       track: "production", release_status: "completed",
-      skip_upload_metadata: true, skip_upload_images: true,
+      metadata_path: File.expand_path("google-play", __dir__),
+      skip_upload_metadata: false, skip_upload_images: true,
       skip_upload_screenshots: true, skip_upload_changelogs: true
     )
   end

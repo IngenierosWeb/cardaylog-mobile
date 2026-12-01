@@ -8,7 +8,7 @@ internal object ModuleHistoryReportJson {
     fun encode(report: ModuleHistoryReport, vin: String): JSONObject = JSONObject()
         .put("vin", vin).put("utc", report.utc)
         .put("modules", JSONArray(report.modules.map { module ->
-            JSONObject().put("target_id", module.target.id).put("reads", JSONArray(module.reads.map { read ->
+            JSONObject().put("target_id", module.target.id).put("target_label", module.target.label).put("reads", JSONArray(module.reads.map { read ->
                 JSONObject().put("command", read.command).put("status", read.status.name)
                     .put("identity_fields", JSONObject(read.identityFields)).put("fault_count", read.faultCount)
                     .put("message", read.message).put("negative_response_code", read.negativeResponseCode)
@@ -27,7 +27,8 @@ internal object ModuleHistoryReportJson {
         val modules = json.getJSONArray("modules")
         return ModuleHistoryReport(json.getString("utc"), (0 until modules.length()).map { index ->
             val module = modules.getJSONObject(index)
-            val target = ModuleHistoryTarget(module.getString("target_id"))
+            val id = module.getString("target_id")
+            val target = ModuleHistoryTarget(id, module.optString("target_label", id))
             val reads = module.getJSONArray("reads")
             ModuleHistoryResult(target, (0 until reads.length()).map { readIndex ->
                 val read = reads.getJSONObject(readIndex)
