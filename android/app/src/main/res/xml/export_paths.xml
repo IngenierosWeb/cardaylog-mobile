@@ -1,0 +1,6 @@
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="diagnostics" path="exports/"/>
+    <files-path name="legacy-vehicle-documents" path="diagnostics/documents/"/>
+    <files-path name="vehicle-documents" path="vehicles/"/>
+    <files-path name="downloaded-vehicle-documents" path="vehicle-document-cache/"/>
+</paths>

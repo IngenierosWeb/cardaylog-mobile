@@ -1,0 +1,40 @@
+default_platform(:ios)
+
+platform :android do
+  desc "Submit the signed bundle to the existing Play production listing"
+  lane :publish do
+    upload_to_play_store(
+      package_name: "com.ingenierosweb.jumper",
+      json_key: ENV.fetch("PLAY_KEY_FILE"),
+      aab: File.expand_path("../android/app/build/outputs/bundle/release/app-release.aab", __dir__),
+      track: "production", release_status: "completed",
+      skip_upload_metadata: true, skip_upload_images: true,
+      skip_upload_screenshots: true, skip_upload_changelogs: true
+    )
+  end
+end
+
+platform :ios do
+  desc "Sign, upload and submit the selected version for automatic release after approval"
+  lane :publish do
+    key = app_store_connect_api_key(
+      key_id: ENV.fetch("ASC_KEY_ID"), issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+      key_content: ENV.fetch("ASC_KEY_P8_BASE64"), is_key_content_base64: true
+    )
+    team = ENV.fetch("APPLE_TEAM_ID")
+    profile = ENV.fetch("PROFILE_UUID")
+    UI.user_error!("Invalid Apple team or profile") unless team.match?(/\A[A-Z0-9]{10}\z/) && profile.match?(/\A[0-9A-Fa-f-]{36}\z/)
+    ipa = build_app(
+      project: File.expand_path("../ios/CarDayLog.xcodeproj", __dir__), scheme: "CarDayLog",
+      export_method: "app-store", output_directory: ENV.fetch("RUNNER_TEMP"),
+      xcargs: "CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=#{team} PROVISIONING_PROFILE_SPECIFIER=#{profile} CODE_SIGN_IDENTITY='Apple Distribution'",
+      export_options: { teamID: team, signingStyle: "manual", provisioningProfiles: { "com.ingenierosweb.cardaylog" => profile } }
+    )
+    upload_to_app_store(
+      api_key: key, app_identifier: "com.ingenierosweb.cardaylog", ipa: ipa,
+      app_version: ENV.fetch("GITHUB_REF_NAME").delete_prefix("v"),
+      skip_metadata: true, skip_screenshots: true, force: true,
+      submit_for_review: true, automatic_release: true, precheck_include_in_app_purchases: false
+    )
+  end
+end

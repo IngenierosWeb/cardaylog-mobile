@@ -1,0 +1,117 @@
+name: Clientes móviles
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+permissions:
+  contents: read
+concurrency:
+  group: mobile-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: python3 scripts/check-version.py
+      - run: ./gradlew :domain:test :application:test :app:assembleDebug :app:lintDebug
+        working-directory: android
+
+  ios:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 scripts/check-version.py
+      - run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Compilar para el simulador y probar el registro de viajes
+        working-directory: ios
+        run: |
+          swift test
+          xcodegen generate
+          xcodebuild -project CarDayLog.xcodeproj -scheme CarDayLog -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+
+  google-play:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    environment: google-play
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4
+        with:
+          ruby-version: '3.3'
+      - run: bundle install
+      - name: Firmar el App Bundle
+        working-directory: android
+        env:
+          ANDROID_UPLOAD_KEYSTORE: ${{ runner.temp }}/upload.p12
+          P12_BASE64: ${{ secrets.ANDROID_UPLOAD_P12_BASE64 }}
+          ANDROID_UPLOAD_ALIAS: ${{ vars.ANDROID_UPLOAD_ALIAS }}
+          JUMPER_STORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_PASSWORD }}
+        run: |
+          umask 077
+          test -n "$P12_BASE64"
+          printf '%s' "$P12_BASE64" | base64 --decode > "$ANDROID_UPLOAD_KEYSTORE"
+          ./gradlew :app:bundleRelease
+      - name: Enviar a Google Play
+        env:
+          PLAY_JSON: ${{ secrets.PLAY_PUBLISHER_JSON }}
+          PLAY_KEY_FILE: ${{ runner.temp }}/play.json
+        run: |
+          umask 077
+          printf '%s' "$PLAY_JSON" > "$PLAY_KEY_FILE"
+          bundle exec fastlane android publish
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/upload.p12" "$RUNNER_TEMP/play.json"
+
+  app-store:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [android, ios]
+    runs-on: macos-26
+    environment: app-store
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4
+        with:
+          ruby-version: '3.3'
+      - run: |
+          bundle install
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          cd ios && xcodegen generate
+      - name: Preparar certificado y perfil de distribución
+        env:
+          APPLE_DISTRIBUTION_P12_BASE64: ${{ secrets.APPLE_DISTRIBUTION_P12_BASE64 }}
+          APPLE_P12_PASSWORD: ${{ secrets.APPLE_P12_PASSWORD }}
+          APPLE_PROFILE_BASE64: ${{ secrets.APPLE_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: bash scripts/apple-signing.sh
+      - name: Enviar a revisión y publicar al aprobarse
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: bundle exec fastlane ios publish
+      - if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/cardaylog.keychain-db" || true
+          rm -f "$RUNNER_TEMP/distribution.p12" "$RUNNER_TEMP/app.mobileprovision" "$RUNNER_TEMP/profile.plist"
+

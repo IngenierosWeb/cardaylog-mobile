@@ -1,0 +1,23 @@
+{
+  "version": "1.9.4",
+  "files": [
+    {
+      "name": "leaflet.js",
+      "source": "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js",
+      "sha256": "20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=",
+      "official_sri": true
+    },
+    {
+      "name": "leaflet.css",
+      "source": "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
+      "sha256": "p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=",
+      "official_sri": true
+    },
+    {
+      "name": "LICENSE",
+      "source": "https://raw.githubusercontent.com/Leaflet/Leaflet/v1.9.4/LICENSE",
+      "sha256": "U+jcJYYgFOQyR0HKGPvjYR4R1C72n1n4bqjFOJZH1Ms=",
+      "official_sri": false
+    }
+  ]
+}

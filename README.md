@@ -1,0 +1,28 @@
+# CarDayLog
+
+Clientes móviles de CarDayLog para registrar viajes con un adaptador OpenDiag BLE compatible y consultar el historial del vehículo.
+
+## Android
+
+En `android/`, compila con JDK 21, Android SDK 36 y `./gradlew :app:assembleDebug`. El paquete conserva el identificador `com.ingenierosweb.jumper` para las actualizaciones. Para compilar la entrega de Play, configura la clave de subida y ejecuta `./gradlew :app:bundleRelease`.
+
+## iPhone
+
+En macOS, instala Xcode y XcodeGen, abre `ios/`, ejecuta `swift test`, después `xcodegen generate` y abre `CarDayLog.xcodeproj`. El proyecto requiere iOS 17 o posterior. El identificador previsto es `com.ingenierosweb.cardaylog`.
+
+Añade un vehículo en Garaje, enciende el adaptador y búscalo desde Viaje. Se usa el servicio UART BLE de OpenDiag y el PID estándar de velocidad. Cuando aparezca la primera lectura, pulsa **Iniciar viaje**. La distancia se integra entre muestras próximas. Un corte de conexión cierra el registro como interrumpido. Los viajes se guardan en el iPhone. Desde Garaje se puede autorizar una cuenta de archivo, enviar los resúmenes pendientes y abrir el portal para consultar los datos sincronizados. La disponibilidad de cada vehículo en el portal depende de los permisos de la cuenta.
+
+## Entregas
+
+Las ramas principales y las solicitudes de cambio compilan los dos clientes. Una etiqueta como `v0.36.1` sobre el commit de entrega valida las versiones, compila, prueba y activa la distribución. Incrementa también el código de compilación de ambas plataformas. La publicación depende de la aceptación de cada tienda.
+
+Configura los siguientes entornos de GitHub Actions en el repositorio. Usa las credenciales de distribución específicas de la aplicación. Mantén las claves privadas fuera de Git.
+
+| Entorno | Secretos | Variables |
+| --- | --- | --- |
+| `google-play` | `ANDROID_UPLOAD_P12_BASE64`, `ANDROID_UPLOAD_PASSWORD`, `PLAY_PUBLISHER_JSON` | `ANDROID_UPLOAD_ALIAS` |
+| `app-store` | `APPLE_DISTRIBUTION_P12_BASE64`, `APPLE_P12_PASSWORD`, `APPLE_PROFILE_BASE64`, `ASC_KEY_P8_BASE64` | `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID` |
+
+La primera publicación Android requiere crear la aplicación en Play Console, configurar Play App Signing, vincular el certificado correcto y completar la ficha y las declaraciones. Para iPhone, registra el identificador, crea la ficha de App Store Connect y configura el certificado y perfil de distribución. Completa la información de privacidad, las capturas y las instrucciones de revisión antes de enviar una versión. Después, la etiqueta envía el AAB al canal de producción de Google Play y el binario de iOS a revisión con publicación automática tras la aprobación.
+
+El servicio de archivo se utiliza por HTTPS. Su implementación y los datos de las cuentas se mantienen en la infraestructura privada.

@@ -1,0 +1,153 @@
+package com.ingenierosweb.jumper.application
+
+import com.ingenierosweb.jumper.domain.TripTimingSnapshot
+import com.ingenierosweb.jumper.domain.ParkedFuelSnapshot
+import com.ingenierosweb.jumper.domain.HeaterUsage
+import com.ingenierosweb.jumper.domain.HeaterUsageEntry
+import com.ingenierosweb.jumper.domain.HeaterUsageSummary
+import com.ingenierosweb.jumper.domain.Reading
+import com.ingenierosweb.jumper.domain.TerrainSnapshot
+import com.ingenierosweb.jumper.domain.RefuelEntry
+import com.ingenierosweb.jumper.domain.CalibrationStatus
+import com.ingenierosweb.jumper.domain.ConsumptionSegment
+import com.ingenierosweb.jumper.domain.TankSettings
+import com.ingenierosweb.jumper.domain.TankLevelSnapshot
+
+data class RoutePoint(val latitude: Double, val longitude: Double)
+data class TripSummary(
+    val id: String,
+    val started: String,
+    val demo: Boolean,
+    val samples: Long,
+    val bytes: Long,
+    val durationSeconds: Long? = null,
+    val distanceKm: Double? = null,
+    val liters: Double? = null,
+    val complete: Boolean? = null,
+    val interrupted: Boolean = false
+)
+
+data class TripChartPoint(
+    val seconds: Double,
+    val gpsSpeedKmh: Double? = null,
+    val ecuSpeedKmh: Double? = null,
+    val fuelLph: Double? = null,
+    val coolantC: Double? = null,
+    val altitudeM: Double? = null
+)
+data class SignalRange(val label: String, val unit: String, val min: Double, val max: Double, val average: Double, val count: Int)
+data class TripDetails(
+    val id: String,
+    val started: String,
+    val durationSeconds: Long,
+    val distanceKm: Double,
+    val liters: Double?,
+    val coveragePercent: Double,
+    val terrain: TerrainSnapshot? = null,
+    val route: List<RoutePoint> = emptyList(),
+    val series: List<TripChartPoint> = emptyList(),
+    val samples: Long = 0,
+    val signals: Map<String, SignalRange> = emptyMap(),
+    val demo: Boolean = false,
+    val complete: Boolean = true,
+    val appliedFuelFactor: Double? = null,
+    val injectionLiters: Double? = null,
+    val injectionCoveragePercent: Double? = null,
+    val consumptionSegment: ConsumptionSegment? = null,
+    val tripTiming: TripTimingSnapshot? = null,
+    val tankLevel: TankLevelSnapshot? = null,
+    val routeSegments: List<List<RoutePoint>> = emptyList(),
+    val interrupted: Boolean = false,
+    val behavior: com.ingenierosweb.jumper.domain.TripBehavior? = null,
+    val fuelSources: Set<String> = emptySet(),
+    val ecuDistance: com.ingenierosweb.jumper.domain.DistanceSnapshot = com.ingenierosweb.jumper.domain.DistanceSnapshot(),
+    val gpsCoveredSeconds: Double? = null,
+)
+data class AppState(
+    val fuelConnectionIdentity: com.ingenierosweb.jumper.domain.FuelConnectionIdentity? = null,
+    val confirmedFuelEngine: com.ingenierosweb.jumper.domain.ConfirmedPetrolEngine? = null,
+    val fuelSelectionStatus: String = "Conecta el vehículo para comprobar las fuentes de consumo",
+    val ecuIdentification: com.ingenierosweb.jumper.domain.EcuIdentificationReport? = null,
+    val ecuIdentificationBusy: Boolean = false,
+    val ecuIdentificationError: String? = null,
+    val vehicleSessionActive: Boolean = false,
+    val vehicles: List<com.ingenierosweb.jumper.domain.Vehicle> = emptyList(),
+    val activeVehicle: com.ingenierosweb.jumper.domain.Vehicle? = null,
+    val identification: com.ingenierosweb.jumper.domain.VehicleIdentification? = null,
+    val identityConfirmed: Boolean = false,
+    val faultReport: com.ingenierosweb.jumper.domain.FaultReport? = null,
+    val faultsBusy: Boolean = false,
+    val fordModuleReport: com.ingenierosweb.jumper.domain.FordModuleReport? = null,
+    val fordModulesBusy: Boolean = false,
+    val fordModulesError: String? = null,
+    val connection: String = "Sin conexión",
+    val linkedAddress: String? = null,
+    val recording: Boolean = false,
+    val demo: Boolean = false,
+    val autoStart: Boolean = false,
+    val readings: Map<String, Reading> = emptyMap(),
+    val ecuInventory: List<LiveEcuInventory> = emptyList(),
+    val readingSources: Map<String, String> = emptyMap(),
+    val gpsSpeed: Double? = null,
+    val gpsAccuracy: Float? = null,
+    val gpsElapsedMs: Long = 0,
+    val distanceKm: Double = 0.0,
+    val ecuDistance: com.ingenierosweb.jumper.domain.DistanceSnapshot = com.ingenierosweb.jumper.domain.DistanceSnapshot(),
+    val liters: Double = 0.0,
+    val fuelCoveredSeconds: Double = 0.0,
+    val durationSeconds: Long = 0,
+    val tripTiming: TripTimingSnapshot = TripTimingSnapshot(),
+    val sessionId: String? = null,
+    val samples: Long = 0,
+    val route: List<RoutePoint> = emptyList(),
+    val fuelHistory: List<Float> = emptyList(),
+    val history: List<TripSummary> = emptyList(),
+    val message: String? = null,
+    val lastTrace: String = "Todavía no hay tramas",
+    val errorCount: Int = 0,
+    val terrain: TerrainSnapshot = TerrainSnapshot(),
+    val satellitesUsed: Int? = null,
+    val satellitesVisible: Int? = null,
+    val pressureHpa: Double? = null,
+    val phoneBatteryPercent: Int? = null,
+    val tripSeries: List<TripChartPoint> = emptyList(),
+    val unsupportedSignals: Set<String> = emptySet(),
+    val telemetryRateHz: Double = 0.0,
+    val selectedTrip: TripDetails? = null,
+    val tripLoading: Boolean = false,
+    val refuels: List<RefuelEntry> = emptyList(),
+    val vehicleOdometerKm: Double? = null,
+    val vehicleOdometerUtc: String? = null,
+    val calibration: CalibrationStatus = CalibrationStatus(),
+    val appliedFuelFactor: Double? = null,
+    val injectionFuelLph: Double? = null,
+    val injectionLiters: Double = 0.0,
+    val injectionCoveredSeconds: Double = 0.0,
+    val heaterEntries: List<HeaterUsageEntry> = emptyList(),
+    val heaterSummary: HeaterUsageSummary = HeaterUsage.summary(emptyList()),
+    val heaterMessage: String? = null,
+    val parkedFuel: ParkedFuelSnapshot = ParkedFuelSnapshot(),
+    val tankSettings: TankSettings = TankSettings(),
+    val consumptionSegment: ConsumptionSegment? = null,
+    val tankLevel: TankLevelSnapshot = TankLevelSnapshot(),
+    val connectionStatus: ConnectionStatus = ConnectionStatus(),
+    val operations: Set<AppOperation> = emptySet(),
+    val monitoringPaused: Boolean = false,
+    val faultScanProgress: FaultScanProgress? = null,
+    val messageRevision: Long = 0,
+    val autoRecordingStatus: String? = null,
+    val routeHistory: RouteHistory? = null,
+    val routeHistoryLoading: Boolean = false,
+    val routeHistoryError: String? = null,
+    val observingAutomatically: Boolean = false,
+    val detectedProtocol: com.ingenierosweb.jumper.domain.ObdProtocol? = null,
+    val protocolDetectionSource: String? = null,
+    val lastConnectionProtocol: com.ingenierosweb.jumper.domain.ObdProtocol? = null,
+    val lastConnectionDialect: String? = null,
+    val lastConnectionUtc: String? = null,
+    val adapterFirmware: String? = null,
+    val adapterFirmwareReadUtc: String? = null,
+    val backgroundReadiness: BackgroundReadinessReport? = null,
+    val interfaceVisible: Boolean = false,
+    val presenceRegistration: PresenceRegistration? = null
+)
