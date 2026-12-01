@@ -11,10 +11,6 @@ object EcuIdentityDisplay {
         if (name != null) return EcuDisplayIdentity(name.value, "Nombre recibido de la centralita · ${name.command}")
         val calibration = fields.firstOrNull { it.key == "calibration_id" && it.command.equals("0904", true) && it.value.isNotBlank() }
         if (calibration != null) {
-            if (vehicle?.make.equals("Ford", true) && vehicle?.model?.contains("Fiesta", true) == true &&
-                ecu.equals("7E8", true) && calibration.value.equals("F14E203H4VA", true)) {
-                return EcuDisplayIdentity("Motor · PCM Ford", "Perfil reconocido por calibración F14E203H4VA. Referencia contrastada en el expediente físico Ford Fiesta V; no identifica las otras centralitas.")
-            }
             return EcuDisplayIdentity("Centralita · ${calibration.value}", "Identificada por su calibración; función pendiente de confirmar.")
         }
         return EcuDisplayIdentity("Centralita sin identificar", "La dirección de respuesta no determina la función del módulo.")

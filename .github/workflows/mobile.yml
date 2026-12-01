@@ -24,6 +24,8 @@ jobs:
       - run: python3 scripts/check-version.py
       - run: ./gradlew :domain:test :application:test :app:assembleDebug :app:lintDebug
         working-directory: android
+      - name: Comprobar fuentes públicas y contenido del APK
+        run: python3 scripts/check-public-profiles.py --apk android/app/build/outputs/apk/debug/app-debug.apk
 
   ios:
     runs-on: macos-26-intel
@@ -38,14 +40,22 @@ jobs:
         run: |
           swift test
           xcodegen generate
-          simulator=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for runtime, devices in json.load(sys.stdin)["devices"].items() if ".iOS-" in runtime for d in devices if d["name"].startswith("iPhone")))')
+          simulator=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for runtime, devices in json.load(sys.stdin)["devices"].items() if ".iOS-" in runtime for d in devices if d["name"] in ("iPhone 17 Pro","iPhone 16 Pro","iPhone 15 Pro")))')
           xcrun simctl bootstatus "$simulator" -b
+          xcrun simctl status_bar "$simulator" override --time "9:41"
           args=(-project CarDayLog.xcodeproj -scheme CarDayLog -configuration Debug -destination "id=$simulator" -derivedDataPath "$RUNNER_TEMP/DerivedData" -parallel-testing-enabled NO)
           xcodebuild "${args[@]}" build-for-testing
           xcrun simctl install "$simulator" "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/CarDayLog.app"
           xcrun simctl launch "$simulator" com.ingenierosweb.cardaylog
           xcrun simctl terminate "$simulator" com.ingenierosweb.cardaylog
-          xcodebuild "${args[@]}" test-without-building
+          xcodebuild "${args[@]}" -resultBundlePath "$RUNNER_TEMP/Pruebas.xcresult" test-without-building
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Pruebas.xcresult" --output-path "$RUNNER_TEMP/adjuntos"
+          python3 ../scripts/store-screenshot.py "$RUNNER_TEMP/adjuntos" "$RUNNER_TEMP/01-garaje.jpg"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: captura-iphone
+          path: ${{ runner.temp }}/01-garaje.jpg
+          if-no-files-found: error
 
   google-play:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
@@ -75,7 +85,8 @@ jobs:
           umask 077
           test -n "$P12_BASE64"
           printf '%s' "$P12_BASE64" | base64 --decode > "$ANDROID_UPLOAD_KEYSTORE"
-          ./gradlew :app:bundleRelease
+          ./gradlew :app:assembleRelease :app:bundleRelease
+          python3 ../scripts/check-public-profiles.py --apk app/build/outputs/apk/release/app-release.apk
       - name: Enviar a Google Play
         env:
           PLAY_JSON: ${{ secrets.PLAY_PUBLISHER_JSON }}

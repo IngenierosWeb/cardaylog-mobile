@@ -85,8 +85,6 @@ import com.ingenierosweb.jumper.presentation.molecules.InfoLine
         InfoLine("VIN", active.vin ?: "Pendiente de identificar al conectar")
         Disclosure("Conexión y detalles técnicos") {
             InfoLine("Perfil", when (active.profile) {
-                VehicleProfile.JUMPER_DCU102 -> "Jumper DCU102 · K-Line"
-                VehicleProfile.FORD_FIESTA_2002 -> "Ford Fiesta 2002–2008 · CAN"
                 VehicleProfile.STANDARD -> "Detección multimarca"
             })
             InfoLine("Configuración", active.protocol.label)

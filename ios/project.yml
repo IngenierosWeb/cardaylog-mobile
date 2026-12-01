@@ -5,8 +5,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.36.1"
-    CURRENT_PROJECT_VERSION: "46"
+    MARKETING_VERSION: "0.37.0"
+    CURRENT_PROJECT_VERSION: "47"
 targets:
   CarDayLog:
     type: application

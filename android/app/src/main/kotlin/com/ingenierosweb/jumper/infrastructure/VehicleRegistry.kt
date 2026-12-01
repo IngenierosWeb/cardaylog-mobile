@@ -38,7 +38,7 @@ class VehicleRegistry(private val context: Context) {
             val hasData = File(context.filesDir, "diagnostics").walkTopDown().any { it.isFile } ||
                 oldPrefs.keys.any { it !in setOf("adapter", "auto_start", "monitoring_paused") }
             if (hasData) {
-                val old = Vehicle(UUID.randomUUID().toString(), "Jumper (datos anteriores)", owned = true, profile = VehicleProfile.JUMPER_DCU102, heaterPresent = true)
+                val old = Vehicle(UUID.randomUUID().toString(), "Vehículo (datos anteriores)", owned = true)
                 rows.add(old); legacyId = old.id; activeId = old.id
             }
             persist()
@@ -49,8 +49,6 @@ class VehicleRegistry(private val context: Context) {
     @Synchronized fun findByVin(vin: String): Vehicle? = VinIdentity.normalize(vin)?.let { valid -> rows.firstOrNull { it.vin == valid } }
     @Synchronized fun save(value: Vehicle): Vehicle {
         require(value.name.isNotBlank()) { "Indica un nombre para el vehículo" }
-        require(value.profile != VehicleProfile.JUMPER_DCU102 || value.protocol == ObdProtocol.KWP_FAST) { "El perfil DCU102 requiere ISO14230 rápida" }
-        require(value.profile != VehicleProfile.FORD_FIESTA_2002 || value.protocol == ObdProtocol.CAN11_500) { "El perfil Fiesta requiere CAN 11 bits a 500 kbit/s" }
         val normalized = value.vin?.let { requireNotNull(VinIdentity.normalize(it)) { "VIN no válido" } }
         require(rows.none { it.id != value.id && normalized != null && it.vin == normalized }) { "El VIN ya pertenece a otro vehículo" }
         val saved = value.copy(name = value.name.trim(), vin = normalized,
@@ -75,7 +73,7 @@ class VehicleRegistry(private val context: Context) {
             .put("heater_fuel_supply", v.heaterFuelSupply.name)
         private fun decode(j: JSONObject) = Vehicle(j.getString("id"), j.getString("name"),
             j.optString("vin").takeIf { it.isNotBlank() }, j.optString("make"), j.optString("model"), j.optString("year"),
-            j.optBoolean("owned"), VehicleProfile.valueOf(j.getString("profile")), ObdProtocol.valueOf(j.getString("protocol")), j.optBoolean("heater_present"),
+            j.optBoolean("owned"), VehicleProfile.STANDARD, ObdProtocol.valueOf(j.getString("protocol")), j.optBoolean("heater_present"),
             enumValue(j, "heater_presence", if (j.optBoolean("heater_present")) EquipmentPresence.PRESENT else EquipmentPresence.UNKNOWN),
             enumValue(j, "victron_presence", EquipmentPresence.UNKNOWN), enumValue(j, "heater_fuel_supply", HeaterFuelSupply.UNKNOWN))
 

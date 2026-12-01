@@ -18,7 +18,6 @@ data class VinReadResult(
 /** A bounded, read-only identity lookup. Only this owner restores the adapter configuration. */
 class ReadVehicleVin {
     suspend fun execute(
-        profile: VehicleProfile,
         protocol: ObdProtocol,
         onProgress: (String) -> Unit = {},
         setAccess: (VinAccess) -> Unit = {},
@@ -28,8 +27,7 @@ class ReadVehicleVin {
         val responses = mutableListOf<String>()
         var healthy = true
         var ecuResponded = false
-        val jumper = profile == VehicleProfile.JUMPER_DCU102
-        var restoreRequired = jumper
+        var restoreRequired = false
         suspend fun request(command: String): String {
             currentCoroutineContext().ensureActive()
             attempted += command
@@ -75,7 +73,7 @@ class ReadVehicleVin {
                 }
                 setAccess(VinAccess.STANDARD)
             }
-            if (!jumper && protocol in setOf(ObdProtocol.KWP_FAST, ObdProtocol.KWP_SLOW)) {
+            if (protocol in setOf(ObdProtocol.KWP_FAST, ObdProtocol.KWP_SLOW)) {
                 responses += request("0100")
                 for ((ecu, header) in VinReadProtocol.physicalKwpTargets(protocol, responses)) {
                     onProgress("Buscando VIN en la ECU KWP $ecu")
@@ -87,47 +85,7 @@ class ReadVehicleVin {
                 }
                 setAccess(VinAccess.STANDARD)
             }
-            if (!jumper) return result(reason = "No se ha recibido un VIN válido en esta búsqueda")
-            if (protocol != ObdProtocol.KWP_FAST) {
-                onProgress("Lectura NBC no compatible con el protocolo seleccionado")
-                return result(reason = "NBC X250 requiere el perfil Jumper DCU102 con KWP rápida")
-            }
-
-            setAccess(VinAccess.DCU102_ENGINE)
-            onProgress("Comprobando identidad del motor DCU102")
-            if (!configure("ATSH8110F1")) return result(reason = "El adaptador rechazó la cabecera del motor")
-            onProgress("Buscando VIN directamente en el motor DCU102")
-            lookup("1A90", VinAccess.DCU102_ENGINE, VinSource.KWP_IDENTIFICATION)?.let { return it }
-            lookup("22F190", VinAccess.DCU102_ENGINE, VinSource.UDS_F190)?.let { return it }
-            val engineSession = request("1081")
-            val engineReady = VinReadProtocol.isEngineSessionReady(engineSession)
-            // This verified DCU102 variant rejects normal-session selection but still
-            // permits read-only identification. Only its fingerprint may be read next.
-            val fingerprintOnly = !engineReady && VinReadProtocol.negativeResponseCode(
-                "1081", engineSession, VinAccess.DCU102_ENGINE) == 0x31
-            if (!engineReady && !fingerprintOnly) {
-                return result(reason = "El motor no confirmó la sesión de identificación")
-            }
-            if (!fingerprintOnly) {
-                lookup("1A90", VinAccess.DCU102_ENGINE, VinSource.KWP_IDENTIFICATION)?.let { return it }
-                lookup("22F190", VinAccess.DCU102_ENGINE, VinSource.UDS_F190)?.let { return it }
-            }
-            val primaryReference = VinReadProtocol.engineReference(request("1A91"))
-            // Captured DCU102 replies expose this same reference through local identifier 91.
-            // A different positive reference is contradictory, never replaced by the fallback.
-            val reference = primaryReference ?: VinReadProtocol.engineReference(request("2191"), "2191")
-            if (!VinReadProtocol.isKnownDcu102(reference)) {
-                return result(reason = "Referencia DCU102 no compatible o no verificada; lectura NBC no autorizada")
-            }
-            setAccess(VinAccess.NBC_X250)
-            onProgress("Buscando VIN en la centralita de carrocería NBC X250")
-            for (command in VinReadProtocol.nbcInitialization) {
-                if (!configure(command)) return result(reason = "El adaptador rechazó la configuración NBC: $command")
-            }
-            val ready = request("1081")
-            if (!VinReadProtocol.isNbcSessionReady(ready)) return result(reason = "NBC no confirmó la sesión de identificación")
-            return lookup("2190", VinAccess.NBC_X250, VinSource.NBC_X250)
-                ?: result(reason = "NBC no devolvió un VIN completo y válido")
+            return result(reason = "No se ha recibido un VIN válido en esta búsqueda")
         } catch (cancelled: CancellationException) {
             healthy = false
             throw cancelled

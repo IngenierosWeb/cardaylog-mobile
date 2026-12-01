@@ -288,7 +288,7 @@ class AppRepository(
             parkedFuel = parkedFuelObservation.snapshot, tankSettings = settings.load(), faultReport = diagnostic.loadFaultReport(),
             ecuIdentification = diagnostic.loadEcuIdentification(),
             ecuInventory = diagnostic.loadEcuInventory(),
-            fordModuleReport = diagnostic.loadFordModuleReport(),
+            moduleHistoryReport = diagnostic.loadModuleHistoryReport(),
             lastConnectionProtocol = preferredConnectionProtocol(selected),
             lastConnectionDialect = vehiclePreferences.getString("last_connection_dialect", null),
             lastConnectionUtc = vehiclePreferences.getString("last_connection_utc", null))
@@ -310,7 +310,7 @@ class AppRepository(
         val prefs = context.getSharedPreferences("jumper", Context.MODE_PRIVATE)
         snapshot.update { it.copy(activeVehicle = vehicle, vehicles = vehicles.all(),
             ecuInventory = diagnostic.loadEcuInventory(),
-            fordModuleReport = diagnostic.loadFordModuleReport(),
+            moduleHistoryReport = diagnostic.loadModuleHistoryReport(),
             ecuIdentification = diagnostic.loadEcuIdentification(), faultReport = diagnostic.loadFaultReport(),
             lastConnectionProtocol = preferredConnectionProtocol(vehicle),
             lastConnectionDialect = prefs.getString("last_connection_dialect", null),
@@ -438,7 +438,7 @@ class AppRepository(
         liveLink = false
         update { it.copy(identityConfirmed = false, identification = null, vehicleSessionActive = false,
             detectedProtocol = null, protocolDetectionSource = null,
-            fordModulesBusy = false, fordModulesError = null) }
+            moduleHistorysBusy = false, moduleHistorysError = null) }
         return true
     }
     @Synchronized fun publishLinkProtocol(generation: Long, protocol: ObdProtocol?, source: String): Boolean {

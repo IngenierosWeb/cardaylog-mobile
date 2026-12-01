@@ -5,17 +5,6 @@ data class FaultExplanation(val description: String, val scope: FaultExplanation
 object FaultExplanationCatalog {
     fun lookup(code: String, profile: VehicleProfile): FaultExplanation? {
         val normalized = code.trim().uppercase(java.util.Locale.ROOT)
-        if (profile == VehicleProfile.JUMPER_DCU102) {
-            val context = "Referencia específica del perfil Visteon 2.2 · MES JTDM10. El código no determina por sí solo una causa ni un recambio."
-            val specific = when (normalized) {
-                "U1700" -> FaultExplanation("Comunicación entre la ECU de motor y la centralita de carrocería (Body Computer BCM/NBC)",
-                    FaultExplanationScope.PROFILE_SPECIFIC, "MES 5.5 · JTDM10 · averias D700 · message_id 20362 · desc_id 1085", context)
-                "U0426" -> FaultExplanation("Llave electrónica / función del inmovilizador",
-                    FaultExplanationScope.PROFILE_SPECIFIC, "MES 5.5 · JTDM10 · averias C426 · message_id 20670 · desc_id 811", context)
-                else -> null
-            }
-            if (specific != null) return specific
-        }
         val general = when (normalized) {
             "P0606" -> "Supervisión del procesador del módulo de control"
             "P204B" -> "Comprobación de la señal del sensor de presión de AdBlue / reductante"

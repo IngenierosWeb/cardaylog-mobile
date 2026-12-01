@@ -10,8 +10,9 @@ android {
         applicationId = "com.ingenierosweb.jumper"
         minSdk = 31
         targetSdk = 36
-        versionCode = 46
-        versionName = "0.36.1"
+        versionCode = 47
+        versionName = "0.37.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true; buildConfig = true }
     testBuildType = "release"

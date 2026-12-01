@@ -84,9 +84,9 @@ class TripService : Service() {
     private var discoveryStartAfter: ObdProtocol? = null
     private var connectionSource = "Configuración del vehículo"
     private class VehicleStandby(message: String) : Exception(message)
+    private var deferredProfile: Pair<String, CloudArchiveSettings>? = null
     private val deferredEcuIdentification = mutableSetOf<String>()
     private val attemptedUdsIdentification = mutableSetOf<String>()
-    private val attemptedFordModules = mutableSetOf<String>()
     @Volatile private var identificationResult: CompletableDeferred<Vehicle>? = null
     private val locationManager by lazy { getSystemService(LocationManager::class.java) }
     private val listener = LocationListener { location -> scope.launch { acceptLocation(location) } }
@@ -290,9 +290,9 @@ class TripService : Service() {
                         CONNECT -> {
                             discoveryStartAfter = null
                             inspectingOther = false
+                            deferredProfile = null
                             deferredEcuIdentification.clear()
                             attemptedUdsIdentification.clear()
-                            attemptedFordModules.clear()
                             resumeObservation()
                             val wasWaitingForVoltage = automatic && !foregroundMonitoring && !repository.state.value.recording
                             foregroundMonitoring = granted(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -304,6 +304,7 @@ class TripService : Service() {
                         APPLY_FUEL_ENGINE -> {
                             check(!repository.state.value.recording) { "Detén el viaje antes de corregir el motor" }
                             connectionLoop.stop(); transport?.close(); clearResolvedProtocol()
+                            deferredProfile = null
                             deferredEcuIdentification.clear()
                             ensureConnection()
                         }
@@ -313,9 +314,9 @@ class TripService : Service() {
                             connectionLoop.stop(); transport?.close(); finishTrip(); clearResolvedProtocol()
                             repository.beginVehicleDiscovery()
                             inspectingOther = true
+                            deferredProfile = null
                             deferredEcuIdentification.clear()
                             attemptedUdsIdentification.clear()
-                            attemptedFordModules.clear()
                             resumeObservation()
                             foregroundMonitoring = granted(Manifest.permission.ACCESS_FINE_LOCATION)
                             automatic = true
@@ -434,12 +435,6 @@ class TripService : Service() {
                     hadRealVehicleSession = true
                     uploadHandedOff = false
                     inspectingOther = false
-                    if (vehicle.profile != VehicleProfile.STANDARD && vehicle.protocol != ObdProtocol.AUTO && vehicle.protocol != actualProtocol) {
-                        repository.markIdentityConfirmed(false)
-                        link.close(); clearResolvedProtocol()
-                        connection(ConnectionPhase.CONFIGURING, "Vehículo identificado. Aplicando su protocolo guardado y comprobando de nuevo el VIN.")
-                        continue
-                    }
                     repository.adoptDiscovery(discovery)
                     link.attachDiagnostics(repository.store)
                     link.confirmIdentity(vehicle, actualProtocol,
@@ -453,82 +448,12 @@ class TripService : Service() {
                     }
                     startAfterIdentification = false
                     if (resolvedDialect == ObdDialect.CLASSIC) readEcuIdentification(link, vehicle)
-                    if (vehicle.profile == VehicleProfile.JUMPER_DCU102) {
-                        configureManufacturer(link)
-                        if (!awaitEngineSession(link)) break
-                    } else {
-                        connection(ConnectionPhase.CONFIGURING, "Comprobando qué datos anuncia la ECU del motor.")
-                        pollStandard(link, vehicle, vins)
-                        if (automatic && (foregroundMonitoring || repository.state.value.autoStart)) {
-                            link.close(); repository.markIdentityConfirmed(false)
-                            waitBeforeReconnect(30, attempts + 1, "Sin viaje detectado. El adaptador descansa entre comprobaciones.", resting = true); continue
-                        }
-                        break
-                    }
-                    val observationStart = SystemClock.elapsedRealtime()
-                    attempts = 0
-                    var cycle = 0
-                    var missingFastReadings = 0
-                    val unsupported = mutableSetOf<String>()
-                    val rejected = mutableMapOf<String, Int>()
-                    var lastIdentityCheck = SystemClock.elapsedRealtime()
-                    repository.update { it.copy(unsupportedSignals = emptySet()) }
-                    while (isActive) {
-                        check(VehicleConnection.matches(vehicle, repository.activeVehicle)) { "La identidad o el protocolo del vehículo han cambiado; vuelve a conectar" }
-                        if (scanRequested) {
-                            configureStandard(link, protocolFor(vehicle), reset = false)
-                            scanFaults(link, vehicle)
-                            configureManufacturer(link)
-                            if (!awaitEngineSession(link)) break
-                        }
-                        if (SystemClock.elapsedRealtime() - lastIdentityCheck >= 60_000) {
-                            configureStandard(link, protocolFor(vehicle), reset = false)
-                            verifyIdentity(link, vehicle, vins)
-                            configureManufacturer(link)
-                            if (!awaitEngineSession(link)) break
-                            lastIdentityCheck = SystemClock.elapsedRealtime()
-                        }
-                        val medium = (listOf("21BD", "2159", "21A0", "21A2", "2152", "2167") +
-                            if (repository.state.value.tankSettings.sensorTrusted) listOf("2143") else emptyList())
-                            .filter { it in EngineProtocol.commands && it !in unsupported }
-                        val slow = EngineProtocol.commands.drop(4).filter { it !in medium && it !in unsupported }
-                        val commands = EngineProtocol.commands.take(4).filter { it !in unsupported } +
-                            listOfNotNull(medium.getOrNull(if (medium.isEmpty()) 0 else cycle % medium.size),
-                                slow.getOrNull(if (slow.isEmpty()) 0 else cycle % slow.size))
-                        cycle++
-                        for (command in commands.distinct()) {
-                            val response = link.request(command + "1")
-                            val negative = EngineProtocol.negativeResponseCode(command, response)
-                            if (negative in listOf(0x12, 0x31)) {
-                                rejected[command] = (rejected[command] ?: 0) + 1
-                                if ((rejected[command] ?: 0) >= 3 && unsupported.add(command)) {
-                                    repository.store.event("signal_unavailable", "$command rechazada tres veces (NRC $negative); se omite hasta reconectar")
-                                    repository.update { it.copy(unsupportedSignals = unsupported.toSet()) }
-                                }
-                            } else if (negative == null) rejected.remove(command)
-                            val readings = EngineProtocol.decodeAll(command, response, SystemClock.elapsedRealtime())
-                            readings.forEach { acceptReading(it) }
-                            if (command in EngineProtocol.commands.take(4)) {
-                                if (readings.isEmpty()) missingFastReadings++ else missingFastReadings = 0
-                                if (missingFastReadings >= 8) {
-                                    repository.store.event("engine_session_lost", "Ocho consultas rápidas consecutivas sin lecturas; se reabre sesión en el mismo BLE")
-                                    if (!awaitEngineSession(link)) return@startIfIdle
-                                    missingFastReadings = 0
-                                }
-                            }
-                            delay(30)
-                        }
-                        if (commands.isEmpty()) delay(1000)
-                        if (idleLinkShouldRest() && SystemClock.elapsedRealtime() - observationStart > 60_000) {
-                            repository.store.event("idle_disconnect", "Sin viaje tras 60 s; se libera la sesión de diagnóstico para permitir reposo")
-                            connection(ConnectionPhase.WAITING_START, "Sin viaje tras un minuto. El adaptador puede entrar en reposo.")
-                            if (automatic) break
-                            stopSelf(); break
-                        }
-                    }
-                    if (automatic && (foregroundMonitoring || repository.state.value.autoStart) && !repository.state.value.recording) {
+                    connection(ConnectionPhase.CONFIGURING, "Comprobando qué datos anuncia la ECU del motor.")
+                    pollStandard(link, vehicle, vins)
+                    if (automatic && (foregroundMonitoring || repository.state.value.autoStart)) {
                         link.close(); repository.markIdentityConfirmed(false)
-                        waitBeforeReconnect(30, attempts + 1, "Esperando el siguiente arranque.", resting = true); continue
+                        waitBeforeReconnect(30, attempts + 1, "Sin viaje detectado. El adaptador descansa entre comprobaciones.", resting = true)
+                        continue
                     }
                     break
                 } catch (error: Exception) {
@@ -580,7 +505,7 @@ class TripService : Service() {
         link.ecuIdentificationProfile = vehicle.profile
         try {
             val report = ExchangeDeadline.run(30_000, "La identificación de centralitas superó el tiempo de espera") {
-                ReadEcuIdentification().execute(vehicle.profile, protocolFor(vehicle), java.time.Instant.now().toString(),
+                ReadEcuIdentification().execute(vehicle.profile, java.time.Instant.now().toString(),
                     request = { command -> link.request(command, 8_000) },
                     onProgress = { detail -> connection(ConnectionPhase.CONFIGURING, detail) })
             }
@@ -649,7 +574,6 @@ class TripService : Service() {
     }
 
     private suspend fun configureStandard(link: BleElmTransport, protocol: ObdProtocol, reset: Boolean = true) {
-        link.manufacturerProfileEnabled = false
         val commands = if (reset) StandardObdProtocol.initialization(protocol) else listOf(protocol.command, protocol.header)
         for (command in commands) {
             val answer = link.request(command)
@@ -663,7 +587,13 @@ class TripService : Service() {
         check(it != ObdProtocol.AUTO) { "El protocolo de esta conexión todavía no está identificado" }
     }
 
+    private fun clearProfileReadings() {
+        repository.update { state -> state.copy(readings = state.readings.filterKeys { !it.startsWith("profile.") },
+            readingSources = state.readingSources.filterKeys { !it.startsWith("profile.") }) }
+    }
+
     private fun clearResolvedProtocol() {
+        clearProfileReadings()
         freshEcuIdentification = null
         tripRecording?.breakFuelInterval()
         tripRecording?.breakDistanceInterval()
@@ -696,13 +626,6 @@ class TripService : Service() {
         tripDisconnection = null
         repository.store.event("trip_connection_restored", "Mismo vehículo confirmado antes de cinco minutos; se conserva el trayecto")
         checkpointRecording()
-    }
-
-    private suspend fun configureManufacturer(link: BleElmTransport) {
-        link.manufacturerProfileEnabled = true
-        for (command in listOf("ATSP5", "ATSH8110F1")) {
-            check(link.request(command).split('\r', '\n').any { it.trim() == "OK" }) { "No se puede abrir el perfil DCU102" }
-        }
     }
 
     private suspend fun identifyVehicle(link: BleElmTransport, vins: Set<String>): Vehicle {
@@ -750,7 +673,7 @@ class TripService : Service() {
         val requestedByUser = scanRequested
         scanRequested = false
         val total = if (resolvedDialect == ObdDialect.UDS) repository.state.value.ecuInventory.size.coerceAtLeast(1) + 1
-            else if (vehicle.profile == VehicleProfile.JUMPER_DCU102) 5 else 4
+            else 4
         connection(ConnectionPhase.READING_FAULTS, "Consultando averías. Puedes cancelar y desconectar.")
         repository.update { it.copy(faultsBusy = true, faultScanProgress = FaultScanProgress(0, total, "Preparando lectura")) }
         try {
@@ -763,11 +686,7 @@ class TripService : Service() {
                         if (header == null) link.request(command, 10_000)
                         else requestPhysical(link, vehicle, header, command)
                     }
-                } else ReadVehicleFaults().execute(vehicle.profile, java.time.Instant.now().toString(),
-                    prepareManufacturer = {
-                        configureManufacturer(link)
-                        checkEngineSession(link, maxAttempts = 1, readingFaults = true).also { engineAvailable = it.ready }
-                    },
+                } else ReadVehicleFaults().execute(java.time.Instant.now().toString(),
                     onProgress = { progress -> repository.update { it.copy(faultScanProgress = progress) } },
                 ) { command -> link.request(command, 10_000) }
             }
@@ -781,7 +700,6 @@ class TripService : Service() {
                 "Lectura guardada. ${result.report.categories.sumOf { it.codes.size }} códigos recibidos."
                 else "Lectura guardada con $incomplete consultas sin resultado completo. Revisa las categorías.")
             result.communicationFailure?.let { engineAvailable = false; throw it }
-            readFordModules(link, vehicle, requestedByUser)
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             repository.feedback("La lectura de averías no terminó completamente: ${error.message.orEmpty()}")
@@ -794,50 +712,6 @@ class TripService : Service() {
         }
     }
 
-    private suspend fun readFordModules(link: BleElmTransport, vehicle: Vehicle, force: Boolean) {
-        val vin = vehicle.vin ?: return
-        if (!FordFiestaModuleProtocol.supportsVin(vin) || protocolFor(vehicle) != ObdProtocol.CAN11_500 ||
-            resolvedDialect != ObdDialect.CLASSIC || !force && vin in attemptedFordModules) return
-        check(repository.state.value.identityConfirmed && VehicleConnection.matches(vehicle, repository.activeVehicle))
-        attemptedFordModules += vin
-        val targetStore = repository.store
-        repository.update { it.copy(fordModulesBusy = true, fordModulesError = null) }
-        connection(ConnectionPhase.READING_FAULTS, "Consultando motor, cuadro, ABS, airbag y carrocería del Fiesta.")
-        try {
-            val result = ReadFordFiestaModules().execute(java.time.Instant.now().toString(),
-                onProgress = { progress -> repository.update { it.copy(faultScanProgress = progress) } }) { target, command ->
-                check(repository.state.value.identityConfirmed && VehicleConnection.matches(vehicle, repository.activeVehicle)) {
-                    "El vehículo ha cambiado durante la lectura Ford"
-                }
-                link.fordModuleTarget = target
-                link.request(command, if (target.id == "IPC" && command in FordIpcFaultProtocol.commands) 65_000 else 5_000)
-            }
-            repository.inVehicleContext(vehicle.id, targetStore) {
-                targetStore.saveFordModuleReport(result.report)
-                repository.update { it.copy(fordModuleReport = result.report,
-                    fordModulesError = if (result.report.modules.any { module -> !module.ecuResponded || module.status != FaultStatus.OK })
-                        "Lectura parcial: consulta el resultado de cada módulo. Sin respuesta no significa ausente ni sin averías." else null) }
-            }
-            result.communicationFailure?.let { throw it }
-            // A reset clears CAN filters and K-line timing; verify the same VIN before resuming telemetry.
-            link.fordModuleTarget = null
-            configureStandard(link, ObdProtocol.CAN11_500)
-            verifyIdentity(link, vehicle, setOf(vin))
-            check(StandardObdProtocol.hasData("0100", requestStandard(link, "0100"))) {
-                "Lectura Ford guardada; el motor no ha confirmado la recuperación del canal CAN"
-            }
-        } catch (failure: Exception) {
-            engineAvailable = false
-            link.close()
-            if (failure !is CancellationException) repository.update { it.copy(fordModulesError =
-                "La lectura Ford no se completó o no se pudo restablecer el motor. Los resultados recibidos se conservan; vuelve a conectar.") }
-            throw failure
-        } finally {
-            link.fordModuleTarget = null
-            repository.update { it.copy(fordModulesBusy = false) }
-        }
-    }
-
     private suspend fun verifyIdentity(link: BleElmTransport, vehicle: Vehicle, initialVins: Set<String>) {
         connection(ConnectionPhase.VERIFYING, "Comprobando que sigue conectado el mismo vehículo.")
         val probe = repository.discoveryStore()
@@ -845,7 +719,7 @@ class TripService : Service() {
         link.attachDiagnostics(probe)
         val current = awaitVehicleVin(link, VehicleConnectionTarget(vehicle.profile, vehicle.protocol), protocolFor(vehicle), probe, verifying = true).vins
         val expected = vehicle.vin?.let(::setOf) ?: initialVins
-        if (current.isNotEmpty() && current != expected) {
+        if (current != expected) {
             finishTrip()
             repository.update { it.copy(readings = emptyMap(), gpsSpeed = null) }
             throw IllegalStateException("Ha cambiado la identidad del vehículo; se cierra el viaje antes de reconectar")
@@ -880,11 +754,9 @@ class TripService : Service() {
     private suspend fun readVehicleVin(link: BleElmTransport, vehicle: VehicleConnectionTarget, protocol: ObdProtocol, diagnostics: DiagnosticStore,
         verifying: Boolean): VinReadResult {
         val phase = if (verifying) ConnectionPhase.VERIFYING else ConnectionPhase.IDENTIFYING
-        link.manufacturerProfileEnabled = false
-        if (vehicle.profile == VehicleProfile.JUMPER_DCU102) engineAvailable = false
         try {
             val result = ExchangeDeadline.run(180_000, "La búsqueda del VIN no ha terminado en tres minutos") {
-                ReadVehicleVin().execute(vehicle.profile, protocol,
+                ReadVehicleVin().execute(protocol,
                     onProgress = { detail -> connection(phase, detail) },
                     setAccess = { access -> link.vinAccess = access },
                 ) { command -> link.request(command, 20_000) }
@@ -894,7 +766,6 @@ class TripService : Service() {
                 .put("reason", result.reason).put("ecu_responded", result.ecuResponded)
                 .put("commands", org.json.JSONArray(result.attempted)).toString())
             if (result.vins.isNotEmpty()) connection(phase, when (result.source) {
-                VinSource.NBC_X250 -> "VIN leído del Body Computer NBC. Comunicación del motor restaurada."
                 VinSource.UDS_F190 -> "VIN leído mediante identificación UDS F190."
                 VinSource.KWP_IDENTIFICATION -> "VIN leído mediante identificación KWP."
                 else -> "VIN leído mediante OBD estándar."
@@ -909,7 +780,7 @@ class TripService : Service() {
         ObdDataProtocol.standardResponse(command,
             link.request(ObdDataProtocol.command(command, resolvedDialect)), resolvedDialect)
 
-    private suspend fun pollStandard(link: BleElmTransport, vehicle: Vehicle, initialVins: Set<String>) {
+    private suspend fun pollStandard(link: BleElmTransport, vehicle: Vehicle, initialVins: Set<String>) = coroutineScope {
         val liveEcus = LiveEcuSession()
         val fuelStore = repository.automaticFuelStore()
         val calibrations = freshEcuIdentification?.fields.orEmpty().filter { it.key == "calibration_id" }
@@ -934,7 +805,7 @@ class TripService : Service() {
             val response = requestStandard(link, command)
             val update = liveEcus.consume(command, response, SystemClock.elapsedRealtime())
             repository.update { it.copy(ecuInventory = update.inventory, readingSources =
-                update.selectedSources.filterKeys { key -> key != "fuel" } + it.readingSources.filterKeys { key -> key == "fuel" }) }
+                update.selectedSources.filterKeys { key -> key != "fuel" } + it.readingSources.filterKeys { key -> key == "fuel" || key.startsWith("profile.") }) }
             if (engineIdentity == null) update.selectedSources["rpm"]?.takeIf { it in calibrations }?.let { ecu ->
                 repository.update { it.copy(fuelConnectionIdentity = identity(ecu)) }
             }
@@ -992,7 +863,7 @@ class TripService : Service() {
             if (idleLinkShouldRest() && SystemClock.elapsedRealtime() - waitingSince > 30_000) {
                 connection(ConnectionPhase.ENGINE_REJECTED, "Vehículo identificado por VIN. Sin datos compatibles de motor tras comprobar sus capacidades; puedes consultar su ficha y reintentar.")
                 stopSelf()
-                return
+                return@coroutineScope
             }
             delay(2500)
         }
@@ -1015,6 +886,75 @@ class TripService : Service() {
         var checkedAt = start
         var nextAdapterVoltageMs = start
         var initialFaultRead = true
+        val cloud = (application as JumperApplication).cloud
+        val confirmedVin = VinIdentity.requireSingle(initialVins)
+        val protocol = protocolFor(vehicle)
+        var profileAccount: CloudArchiveSettings? = null
+        var pendingProfile: Deferred<VehicleSignalProfile?>? = null
+        var profile: VehicleSignalProfile? = null
+        var signalIndex = 0
+        var nextProfileRead = 0L
+        var nextProfileFetch = 0L
+        val unavailable = mutableSetOf<String>()
+        fun currentAccount(account: CloudArchiveSettings) = cloud.linkedProfileAccount() === account &&
+            repository.state.value.identityConfirmed && repository.activeVehicle?.vin == confirmedVin && transport === link
+
+        suspend fun pollProfile() {
+            val account = cloud.linkedProfileAccount()
+            val now = SystemClock.elapsedRealtime()
+            if (account !== profileAccount) {
+                pendingProfile?.cancel()
+                pendingProfile = null
+                profileAccount = account
+                profile = null
+                signalIndex = 0
+                nextProfileFetch = 0L
+                unavailable.clear()
+                clearProfileReadings()
+            }
+            if (account == null || !currentAccount(account) || deferredProfile == (confirmedVin to account)) return
+            if (pendingProfile == null && now >= nextProfileFetch) {
+                // Impose a finite authorization lifetime, including when the server becomes unavailable.
+                profile = null
+                clearProfileReadings()
+                unavailable.clear()
+                nextProfileFetch = now + 300_000
+                pendingProfile = async(Dispatchers.IO) {
+                    try {
+                        val response = CloudArchiveHttp().vehicleProfile(account.token, confirmedVin)
+                        VehicleSignalProfile.parse(response, confirmedVin, protocol)
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { null }
+                }
+            }
+            pendingProfile?.takeIf { it.isCompleted }?.let {
+                profile = it.await()
+                pendingProfile = null
+            }
+            val active = profile ?: return
+            if (now < nextProfileRead || !currentAccount(account)) return
+            val observed = liveEcus.snapshot().inventory.any { it.ecu == active.ecu }
+            if (!observed) return
+            val candidates = active.signals.filter { it.key !in unavailable }
+            if (candidates.isEmpty()) return
+            val signal = candidates[signalIndex % candidates.size]
+            signalIndex = (signalIndex + 1) % candidates.size
+            nextProfileRead = now + 2_000
+            val response = try {
+                link.requestProfileSignal(signal, active.ecu, active.header() ?: return, protocol) { currentAccount(account) }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                deferredProfile = confirmedVin to account
+                throw failure
+            } ?: return
+            if (!currentAccount(account)) return
+            val reading = signal.decode(response, active.ecu, SystemClock.elapsedRealtime())
+            if (reading == null) unavailable += signal.key
+            else {
+                repository.update { it.copy(readingSources = it.readingSources + (reading.key to active.ecu)) }
+                acceptReading(reading, "profile:${active.ecu}")
+            }
+        }
         var firstLiveCycle = true
         while (currentCoroutineContext().isActive) {
             check(VehicleConnection.matches(vehicle, repository.activeVehicle)) { "La identidad o el protocolo del vehículo han cambiado; vuelve a conectar" }
@@ -1043,11 +983,12 @@ class TripService : Service() {
                 StandardObdProtocol.decodeAdapterVoltage(response, receivedAt)?.let { acceptReading(it, "adapter") }
                 nextAdapterVoltageMs = receivedAt + 30_000
             }
+            pollProfile()
             firstLiveCycle = false
             if (commands.isEmpty()) delay(1000)
             if (idleLinkShouldRest() && SystemClock.elapsedRealtime() - start > 60_000) {
                 connection(ConnectionPhase.WAITING_START, "Sin viaje detectado. El adaptador puede descansar hasta el siguiente intento.")
-                return
+                return@coroutineScope
             }
         }
     }
@@ -1114,7 +1055,7 @@ class TripService : Service() {
     }
     /** A semantic ECU fuel-rate query must not silently return the automatic MAP/MAF estimate. */
     private fun remoteParameterReadings(): Map<String, Reading> = repository.state.value.let { state ->
-        if (state.activeVehicle?.profile == VehicleProfile.JUMPER_DCU102 || state.readingSources["fuel"]?.endsWith(":DIRECT") == true)
+        if (state.readingSources["fuel"]?.endsWith(":DIRECT") == true)
             state.readings else state.readings - "fuel"
     }
     @SuppressLint("MissingPermission")
@@ -1133,7 +1074,7 @@ class TripService : Service() {
         lastVehicleReadingMs = startedMs
         if (automatically) repository.store.event("auto_trip_start", "Motor y velocidad ECU repetida confirmados; inicio sin Play")
         // Automatic selection can change models. A legacy factor is not transferable between them.
-        val factor = repository.state.value.calibration.factor.takeIf { repository.activeVehicle?.profile == VehicleProfile.JUMPER_DCU102 }
+        val factor: Double? = null
         tripRecording = TripRecording(session, startedMs, repository.state.value.tankSettings, factor)
         recordingIdentity = RecordingIdentity(session, checkNotNull(repository.activeVehicle).id)
         autoTripDetector = AutoTripDetector()
@@ -1205,7 +1146,7 @@ class TripService : Service() {
             repository.store.event("trip_phase", "phase=${snapshot.timing.phase} moving_s=${snapshot.timing.movingSeconds} idle_s=${snapshot.timing.idleSeconds} stopped_s=${snapshot.timing.stoppedSeconds} unknown_s=${snapshot.timing.unknownSeconds}")
         }
         repository.update { state -> state.copy(
-            readings = state.readings + snapshot.readings,
+            readings = state.readings + snapshot.readings.filterKeys { !it.startsWith("profile.") },
             liters = snapshot.liters, fuelCoveredSeconds = snapshot.fuelCoveredSeconds,
             injectionFuelLph = snapshot.injectionFuelLph, injectionLiters = snapshot.injectionLiters,
             injectionCoveredSeconds = snapshot.injectionCoveredSeconds,
@@ -1250,9 +1191,8 @@ class TripService : Service() {
         startedMs = saved.startedMs
         phoneDataNotBeforeMs = SystemClock.elapsedRealtime()
         lastVehicleReadingMs = saved.lastVehicleReadingMs ?: (saved.startedMs + saved.duration * 1000)
-        val automaticFuel = repository.activeVehicle?.profile != VehicleProfile.JUMPER_DCU102
-        val recoveredLiters = if (automaticFuel) saved.liters * (saved.appliedFuelFactor ?: 1.0) else saved.liters
-        val recoveredFactor = if (automaticFuel) null else saved.appliedFuelFactor
+        val recoveredLiters = saved.liters * (saved.appliedFuelFactor ?: 1.0)
+        val recoveredFactor: Double? = null
         tripRecording = TripRecording(saved.id, startedMs, repository.state.value.tankSettings, recoveredFactor,
             TripRecordingSeed(recoveredLiters, saved.covered, saved.injectionLiters, saved.injectionCoveredSeconds, saved.terrain, saved.consumptionBaseline, saved.timing, saved.ecuDistance))
         tripDisconnection = saved.disconnection
@@ -1274,62 +1214,6 @@ class TripService : Service() {
             sensors.start()
         }
         return true
-    }
-    private suspend fun checkEngineSession(link: BleElmTransport, maxAttempts: Int, readingFaults: Boolean = false): EngineSessionResult =
-        AwaitEngineSession().execute(
-            exchange = { link.request(it) },
-            onWaiting = { attempt, answer ->
-                repository.store.event("engine_session_wait", "Intento $attempt: " + answer.trim())
-                if (!readingFaults) connection(ConnectionPhase.WAITING_ENGINE,
-                    "Bluetooth conectado. Comprobando una respuesta válida del motor.", attempt)
-            },
-            keepWaiting = { !explicitlyStopped },
-            wait = { attempt -> delay((1500L * attempt).coerceAtMost(4500)) },
-            maxAttempts = maxAttempts,
-        )
-
-    private suspend fun awaitEngineSession(link: BleElmTransport): Boolean {
-        engineAvailable = false
-        connection(ConnectionPhase.CONFIGURING, "Comprobando la disponibilidad de datos del motor.")
-        suspend fun readQueuedFaults() {
-            if (!scanRequested) return
-            val vehicle = checkNotNull(repository.activeVehicle)
-            configureStandard(link, protocolFor(vehicle), reset = false)
-            scanFaults(link, vehicle)
-            configureManufacturer(link)
-        }
-        readQueuedFaults()
-        do {
-            val result = checkEngineSession(link, maxAttempts = 4)
-            repository.store.event("engine_availability", org.json.JSONObject().put("status", result.status.name)
-                .put("attempts", result.attempts).put("response", result.response).toString())
-            if (result.ready) {
-                engineAvailable = true
-                connection(ConnectionPhase.READY, if (result.status == EngineSessionStatus.READ_ONLY)
-                    "El motor responde a la lectura de datos. Detección de viaje disponible."
-                    else "Comunicación con la ECU preparada. Consultando datos del motor.")
-                return true
-            }
-            if (idleLinkShouldRest())
-                throw VehicleStandby("El motor todavía no ofrece datos compatibles. El adaptador descansa antes de volver a comprobarlo.")
-            val detail = if (result.status == EngineSessionStatus.REJECTED)
-                "La ECU responde, pero rechaza la sesión y no confirma datos compatibles."
-                else "No hay una respuesta válida del motor. Comprueba el contacto y el adaptador."
-            if (!(automatic || repository.state.value.recording)) {
-                connection(ConnectionPhase.ERROR, "$detail Puedes volver a conectar.")
-                stopSelf()
-                return false
-            }
-            // Observation has no scan operation open while the vehicle is parked.
-            for (remaining in 30 downTo 1) {
-                currentCoroutineContext().ensureActive()
-                readQueuedFaults()
-                connection(if (result.status == EngineSessionStatus.REJECTED) ConnectionPhase.ENGINE_REJECTED else ConnectionPhase.WAITING_ENGINE,
-                    "$detail Nueva comprobación automática en $remaining s.", retry = remaining)
-                delay(1000)
-            }
-        } while (currentCoroutineContext().isActive && (automatic || repository.state.value.recording))
-        return false
     }
     private fun connection(phase: ConnectionPhase, detail: String? = null, attempt: Int = 0, retry: Int? = null) {
         repository.setConnection(ConnectionStatus(phase, detail, attempt, retry))

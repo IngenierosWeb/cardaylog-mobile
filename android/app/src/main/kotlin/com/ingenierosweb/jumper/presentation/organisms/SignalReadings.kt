@@ -26,7 +26,7 @@ import com.ingenierosweb.jumper.domain.StandardSignalDisplay
         state.readings.toSortedMap().forEach { (key, reading) ->
             val stale = SystemClock.elapsedRealtime() - reading.elapsedMs !in 0..15_000
             val value = StandardSignalDisplay.value(reading) ?: "${number(reading.value)} ${reading.unit}"
-            InfoLine(StandardSignalDisplay.label(key) ?: EngineProtocol.label(key), "$value${if (stale) " · última lectura" else ""}")
+            InfoLine(reading.label ?: StandardSignalDisplay.label(key) ?: EngineProtocol.label(key), "$value${if (stale) " · última lectura" else ""}")
         }
     }
 }

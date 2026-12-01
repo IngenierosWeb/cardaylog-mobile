@@ -5,15 +5,9 @@ import android.annotation.SuppressLint
 import android.bluetooth.*
 import android.content.Context
 import android.os.Build
-import com.ingenierosweb.jumper.domain.EngineProtocol
-import com.ingenierosweb.jumper.domain.ElmResponseMatcher
 import com.ingenierosweb.jumper.domain.ElmPromptFramer
-import com.ingenierosweb.jumper.domain.StandardObdProtocol
-import com.ingenierosweb.jumper.domain.Dcu102FaultProtocol
-import com.ingenierosweb.jumper.domain.VinReadProtocol
 import com.ingenierosweb.jumper.domain.VinAccess
 import com.ingenierosweb.jumper.domain.VehicleProfile
-import com.ingenierosweb.jumper.domain.EcuIdentificationProtocol
 import com.ingenierosweb.jumper.domain.ReadOnlyCommandPolicy
 import com.ingenierosweb.jumper.application.ConnectionPhase
 import com.ingenierosweb.jumper.application.ConnectionStatus
@@ -43,11 +37,9 @@ class BleElmTransport(private val context: Context, private val repository: AppR
     private val address = session.second
     @Volatile private var closed = false
     @Volatile private var diagnostics = diagnostics
-    var manufacturerProfileEnabled = false
     var vinAccess: VinAccess? = null
     var ecuIdentificationProfile: VehicleProfile? = null
     var faultTargetHeader: String? = null
-    var fordModuleTarget: com.ingenierosweb.jumper.domain.FordModuleTarget? = null
     fun attachDiagnostics(store: DiagnosticStore) { diagnostics = store }
     private var gatt: BluetoothGatt? = null
     private var tx: BluetoothGattCharacteristic? = null
@@ -141,22 +133,46 @@ class BleElmTransport(private val context: Context, private val repository: AppR
         val failure = withTimeoutOrNull(delayMs) { terminated.await() }
         if (failure != null) throw failure
     }
-    suspend fun request(command: String, timeoutMs: Long = 10_000): String = requestLock.withLock {
-        check(ReadOnlyCommandPolicy.isAllowed(command, vinAccess, ecuIdentificationProfile, manufacturerProfileEnabled, faultTargetHeader, fordModuleTarget)) {
+    internal suspend fun requestProfileSignal(signal: com.ingenierosweb.jumper.domain.ProfileSignal, ecu: String,
+        header: String, protocol: com.ingenierosweb.jumper.domain.ObdProtocol, current: () -> Boolean): String? {
+        // Routing is derived locally from the address that replied on this connection.
+        if (!current()) return null
+        vinAccess = if (protocol in setOf(com.ingenierosweb.jumper.domain.ObdProtocol.KWP_FAST,
+            com.ingenierosweb.jumper.domain.ObdProtocol.KWP_SLOW)) VinAccess.KWP_PHYSICAL else VinAccess.CAN_PHYSICAL
+        try {
+            val configured = request(header)
+            if (configured.trim().trimEnd('>').trim() != "OK" || !current()) return null
+            return exchange(signal.command, 4_000, signal, ecu, current)
+        } finally {
+            vinAccess = null
+            if (!closed) {
+                val restored = request(protocol.header)
+                check(restored.trim().trimEnd('>').trim() == "OK") { "El adaptador no ha restablecido la dirección OBD" }
+            }
+        }
+    }
+
+    suspend fun request(command: String, timeoutMs: Long = 10_000): String = exchange(command, timeoutMs)
+
+    private suspend fun exchange(command: String, timeoutMs: Long,
+        signal: com.ingenierosweb.jumper.domain.ProfileSignal? = null, ecu: String = "",
+        current: () -> Boolean = { true }): String = requestLock.withLock {
+        check(if (signal == null) ReadOnlyCommandPolicy.isAllowed(command, vinAccess, ecuIdentificationProfile, faultTargetHeader) else current() && signal.command == command && vinAccess != null && ecuIdentificationProfile == null && faultTargetHeader == null) {
             "Comando fuera del perfil de solo lectura"
         }
         check(!closed && !terminated.isCompleted) { "Enlace BLE cerrado" }
         try {
-            ExchangeDeadline.run(timeoutMs, "El adaptador no ha respondido a $command en ${timeoutMs / 1000} segundos") {
+            ExchangeDeadline.run(timeoutMs, "El adaptador no ha respondido a ${if (signal == null) command else "la lectura del perfil"} en ${timeoutMs / 1000} segundos") {
                 while (true) {
                     val stale = received.tryReceive().getOrNull() ?: break
-                    diagnostics.trace("RX_STALE_HEX", stale.joinToString("") { "%02X".format(it) })
+                    if (signal == null) diagnostics.trace("RX_STALE_HEX", stale.joinToString("") { "%02X".format(it) })
                 }
-                diagnostics.trace("TX", command)
+                if (signal == null) diagnostics.trace("TX", command)
                 val connection = checkNotNull(gatt)
                 val characteristic = checkNotNull(tx)
                 val bytes = (command + "\r").toByteArray(Charsets.US_ASCII)
                 bytes.asList().chunked(20).forEach { chunk ->
+                    check(current()) { "Ha cambiado la autorización del perfil" }
                     val result = CompletableDeferred<Unit>(); writeResult = result
                     val value = chunk.toByteArray()
                     if (Build.VERSION.SDK_INT >= 33) {
@@ -175,16 +191,16 @@ class BleElmTransport(private val context: Context, private val repository: AppR
                 var accepted: String? = null
                 while (accepted == null) {
                     val chunk = received.receive()
-                    diagnostics.trace("RX_CHUNK_HEX", chunk.joinToString("") { "%02X".format(it) })
+                    if (signal == null) diagnostics.trace("RX_CHUNK_HEX", chunk.joinToString("") { "%02X".format(it) })
                     for (response in framer.append(chunk.toString(Charsets.US_ASCII))) {
-                        val matches = ReadOnlyCommandPolicy.matches(command, response, vinAccess, ecuIdentificationProfile, manufacturerProfileEnabled, faultTargetHeader, fordModuleTarget)
+                        val matches = signal?.matches(response, ecu) ?: ReadOnlyCommandPolicy.matches(command, response, vinAccess, ecuIdentificationProfile, faultTargetHeader)
                         if (accepted == null && matches) accepted = response
-                        else diagnostics.trace("RX_IGNORED", "link=$connectionId expected=$command response=$response")
+                        else if (signal == null) diagnostics.trace("RX_IGNORED", "link=$connectionId expected=$command response=$response")
                     }
                 }
                 val answer = checkNotNull(accepted)
-                diagnostics.trace("RX", answer)
-                repository.update { it.copy(lastTrace = "$command → " + answer.replace("\r", " ").replace("\n", " ").take(160)) }
+                if (signal == null) diagnostics.trace("RX", answer)
+                if (signal == null) repository.update { it.copy(lastTrace = "$command → " + answer.replace("\r", " ").replace("\n", " ").take(160)) }
                 answer
             }
         } catch (error: Exception) {

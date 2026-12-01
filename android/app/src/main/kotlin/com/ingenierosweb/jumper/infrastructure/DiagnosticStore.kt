@@ -441,18 +441,18 @@ class DiagnosticStore(
                 })
         }.getOrElse { event("fault_report_read_failed", "Se conserva el informe original", it); null }
     }
-    @Synchronized fun saveFordModuleReport(report: FordModuleReport) {
+    @Synchronized fun saveModuleHistoryReport(report: ModuleHistoryReport) {
         val vin = requireNotNull(vehicleDescriptor?.vin)
-        val json = FordModuleReportJson.encode(report, vin)
+        val json = ModuleHistoryReportJson.encode(report, vin)
         val history = File(root, "ford-modules").apply { mkdirs() }
         writeJson(File(history, "${UUID.randomUUID()}.json"), json)
         writeJson(File(root, "ford-modules-latest.json"), json)
     }
-    @Synchronized fun loadFordModuleReport(): FordModuleReport? {
+    @Synchronized fun loadModuleHistoryReport(): ModuleHistoryReport? {
         val vin = vehicleDescriptor?.vin ?: return null
         val file = File(root, "ford-modules-latest.json")
         if (!file.exists() && !File(file.path + ".bak").exists()) return null
-        return runCatching { FordModuleReportJson.decode(readJson(file), vin) }
+        return runCatching { ModuleHistoryReportJson.decode(readJson(file), vin) }
             .getOrElse { event("ford_modules_read_failed", "Se conserva el informe original", it); null }
     }
     @Synchronized fun saveEcuInventory(inventory: List<LiveEcuInventory>) {

@@ -37,7 +37,7 @@ import kotlinx.coroutines.delay
     val now = liveReadingClock()
     Text("Centralitas", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
     LiveSessionStatus(state, onConnect)
-    FordModulesPanel(state)
+    ModuleHistoryPanel(state)
     Text("Direcciones observadas en la conexión actual o guardadas de una sesión anterior. Este inventario no representa todas las centralitas instaladas ni identifica su función.",
         Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
     if (state.ecuInventory.isEmpty()) {
@@ -83,7 +83,7 @@ import kotlinx.coroutines.delay
 }
 
 @Composable private fun LiveReadingLine(key: String, reading: Reading, source: String?, now: Long, connected: Boolean) {
-    val label = StandardSignalDisplay.label(key) ?: EngineProtocol.label(key).takeUnless { it == key } ?: "Señal sin nombre identificado"
+    val label = reading.label ?: StandardSignalDisplay.label(key) ?: EngineProtocol.label(key).takeUnless { it == key } ?: "Señal sin nombre identificado"
     val unit = reading.unit.takeIf { it.isNotBlank() } ?: "(unidad no informada)"
     InfoLine(label, StandardSignalDisplay.value(reading) ?: "${number(reading.value)} $unit")
     if (label == "Señal sin nombre identificado") Disclosure("Detalle técnico de la señal") {

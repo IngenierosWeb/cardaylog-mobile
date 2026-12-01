@@ -8,29 +8,6 @@ class AutoTripLifecycleTest {
     private fun speed(value: Double, ms: Long) = Reading("speed", value, "km/h", ms)
     private fun gps(ms: Long, speed: Double) = GpsSample(ms, 40.0, -3.0, 2.0, speed, 0.2)
 
-    @Test fun realDcu102FramesStartAfterRepeatedMovementWithoutGpsOrAPlayAction() {
-        // RX from 2026-11-15 08:52:23.889455Z onward, session ending bac71e (app 0.9.0).
-        val frames = listOf(
-            Triple(0L, "2130", "84 F1 10 61 30 0F B8 DD"),
-            Triple(139L, "2131", "84 F1 10 61 31 02 90 A9"),
-            Triple(925L, "2130", "84 F1 10 61 30 10 00 26"),
-            Triple(1082L, "2131", "84 F1 10 61 31 03 60 7A"),
-            Triple(1892L, "2130", "84 F1 10 61 30 12 B0 D8"),
-            Triple(2049L, "2131", "84 F1 10 61 31 04 18 33"),
-            Triple(2860L, "2130", "84 F1 10 61 30 17 D0 FD"),
-            Triple(3017L, "2131", "84 F1 10 61 31 05 50 6C"),
-            Triple(3804L, "2130", "84 F1 10 61 30 1D AC DF"),
-            Triple(3961L, "2131", "84 F1 10 61 31 06 98 B5"),
-        )
-        val detector = AutoTripDetector()
-        frames.forEachIndexed { index, (ms, command, response) ->
-            val reading = EngineProtocol.decodeAll(command, response, ms).single()
-            if (index == 0) assertEquals(1006.0, reading.value, 0.0)
-            if (index == 1) assertEquals(5.125, reading.value, 0.0)
-            assertEquals(index == frames.lastIndex, detector.recordReading(reading))
-        }
-    }
-
     @Test fun leavingTheIdlingVanOnFootWithoutEcuSpeedDoesNotStartATrip() {
         val detector = AutoTripDetector()
         for (ms in 0L..15_000L step 1000L) {

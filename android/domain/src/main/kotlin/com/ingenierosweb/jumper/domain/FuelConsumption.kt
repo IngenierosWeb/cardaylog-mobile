@@ -194,8 +194,8 @@ object FuelCalibration {
     private const val EPSILON = 0.00000001
 }
 
-/** Experimental four-cylinder, four-stroke estimate. ECU quantity is mm³ per injection. */
-class InjectionFuelEstimator(initialLiters: Double = 0.0, initialCoveredSeconds: Double = 0.0) {
+/** Four-stroke estimate with a verified cylinder count. ECU quantity is mm³ per injection. */
+class InjectionFuelEstimator(initialLiters: Double = 0.0, initialCoveredSeconds: Double = 0.0, private val cylinderCount: Int? = null) {
     var liters: Double = initialLiters
         private set
     var coveredSeconds: Double = initialCoveredSeconds
@@ -228,8 +228,8 @@ class InjectionFuelEstimator(initialLiters: Double = 0.0, initialCoveredSeconds:
             previousRate = null
             return null
         }
-        // Q * RPM * 4 cylinders * 30 firing cycles/min / 1,000,000 mm³/l.
-        val rate = Reading("fuel_injection", reading.value * recentRpm.value * 0.00012, "l/h", reading.elapsedMs)
+        val cylinders = cylinderCount?.takeIf { it in 1..32 } ?: return null
+        val rate = Reading("fuel_injection", reading.value * recentRpm.value * cylinders * 30 / 1_000_000, "l/h", reading.elapsedMs)
         previousRate?.let { previous ->
             val intervalMs = rate.elapsedMs - previous.elapsedMs
             if (intervalMs in 1L..15_000L) {

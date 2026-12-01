@@ -27,7 +27,7 @@ import com.ingenierosweb.jumper.presentation.DiagnosticsActions
     var note by remember { mutableStateOf("") }
     var trace by remember { mutableStateOf(false) }
     FaultReportPanel(state, actions.scanFaults, onDisconnect)
-    FordModulesPanel(state)
+    ModuleHistoryPanel(state)
     EcuIdentificationPanel(state)
     Spacer(Modifier.height(24.dp))
     archive()

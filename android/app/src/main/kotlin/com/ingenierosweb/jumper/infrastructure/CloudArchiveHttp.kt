@@ -28,10 +28,13 @@ internal class CloudArchiveHttp {
     fun activate(endpoint: String, grant: String, producer: String, hash: String): JSONObject = post(endpoint, "/v1/activate", grant,
         JSONObject().put("producer_id", producer).put("credential_sha256", hash))
 
+    fun vehicleProfile(token: String, vin: String): JSONObject = post(CloudArchiveActivation.ENDPOINT,
+        "/v1/vehicle-profile", token, JSONObject().put("vin", vin), maxResponseBytes = 256 * 1024)
+
     fun link(path: String, token: String, request: JSONObject): JSONObject =
         post(CloudArchiveActivation.ENDPOINT, "/v1/device-link/$path", token, request, deviceLink = true)
 
-    private fun post(base: String, path: String, token: String, request: JSONObject, deviceLink: Boolean = false): JSONObject {
+    private fun post(base: String, path: String, token: String, request: JSONObject, deviceLink: Boolean = false, maxResponseBytes: Int = 8192): JSONObject {
         val endpoint = CloudArchivePolicy.endpoint(base)
         val bytes = request.toString().toByteArray(Charsets.UTF_8)
         require(bytes.size <= 384 * 1024) { "Bloque demasiado grande" }
@@ -42,6 +45,7 @@ internal class CloudArchiveHttp {
         try {
             current.requestMethod = "POST"
             current.instanceFollowRedirects = false
+            current.useCaches = false
             current.connectTimeout = 10_000
             current.readTimeout = 15_000
             current.doOutput = true
@@ -63,14 +67,14 @@ internal class CloudArchiveHttp {
                 else -> "El servidor rechazó el envío (HTTP $status). Se conserva el pendiente."
             })
             val response = current.inputStream.use { input ->
-                val buffer = ByteArray(8193)
+                val buffer = ByteArray(maxResponseBytes + 1)
                 var total = 0
                 while (total < buffer.size) {
                     val read = input.read(buffer, total, buffer.size - total)
                     if (read < 0) break
                     total += read
                 }
-                if (total > 8192) throw CloudArchiveFailure("Respuesta del servidor demasiado grande")
+                if (total > maxResponseBytes) throw CloudArchiveFailure("Respuesta del servidor demasiado grande")
                 JSONObject(String(buffer, 0, total, Charsets.UTF_8))
             }
             return response

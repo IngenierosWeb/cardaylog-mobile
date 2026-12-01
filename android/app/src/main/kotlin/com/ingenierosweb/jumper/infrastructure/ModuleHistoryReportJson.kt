@@ -4,8 +4,8 @@ import com.ingenierosweb.jumper.domain.*
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal object FordModuleReportJson {
-    fun encode(report: FordModuleReport, vin: String): JSONObject = JSONObject()
+internal object ModuleHistoryReportJson {
+    fun encode(report: ModuleHistoryReport, vin: String): JSONObject = JSONObject()
         .put("vin", vin).put("utc", report.utc)
         .put("modules", JSONArray(report.modules.map { module ->
             JSONObject().put("target_id", module.target.id).put("reads", JSONArray(module.reads.map { read ->
@@ -22,20 +22,18 @@ internal object FordModuleReportJson {
             }))
         }))
 
-    fun decode(json: JSONObject, expectedVin: String): FordModuleReport {
+    fun decode(json: JSONObject, expectedVin: String): ModuleHistoryReport {
         require(json.getString("vin") == expectedVin) { "El informe pertenece a otro VIN" }
         val modules = json.getJSONArray("modules")
-        return FordModuleReport(json.getString("utc"), (0 until modules.length()).map { index ->
+        return ModuleHistoryReport(json.getString("utc"), (0 until modules.length()).map { index ->
             val module = modules.getJSONObject(index)
-            val target = requireNotNull(FordFiestaModuleProtocol.targets.firstOrNull { it.id == module.getString("target_id") }) {
-                "Módulo Ford desconocido"
-            }
+            val target = ModuleHistoryTarget(module.getString("target_id"))
             val reads = module.getJSONArray("reads")
-            FordModuleResult(target, (0 until reads.length()).map { readIndex ->
+            ModuleHistoryResult(target, (0 until reads.length()).map { readIndex ->
                 val read = reads.getJSONObject(readIndex)
                 val fields = read.getJSONObject("identity_fields")
                 val codes = read.getJSONArray("codes")
-                FordModuleRead(command = read.getString("command"), status = FaultStatus.valueOf(read.getString("status")),
+                ModuleHistoryRead(command = read.getString("command"), status = FaultStatus.valueOf(read.getString("status")),
                     identityFields = fields.keys().asSequence().associateWith { fields.getString(it) },
                     faultCount = read.optionalInt("fault_count"),
                     codes = (0 until codes.length()).map { codeIndex ->

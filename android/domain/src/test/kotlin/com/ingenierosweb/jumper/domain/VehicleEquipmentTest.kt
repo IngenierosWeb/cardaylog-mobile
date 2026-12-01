@@ -13,7 +13,7 @@ class VehicleEquipmentTest {
     }
 
     @Test fun legacyHeaterPresenceIsPreservedWithoutAssumingTheFuelTank() {
-        val vehicle = Vehicle("own", "Jumper", heaterPresent = true)
+        val vehicle = Vehicle("own", "Vehículo de prueba", heaterPresent = true)
         assertEquals(EquipmentPresence.PRESENT, vehicle.heaterPresence)
         assertEquals(HeaterFuelSupply.UNKNOWN, vehicle.heaterFuelSupply)
         assertEquals(EquipmentPresence.UNKNOWN, vehicle.victronPresence)
@@ -29,7 +29,7 @@ class VehicleEquipmentTest {
         assertEquals(EquipmentPresence.UNKNOWN, other.heaterPresence)
         assertEquals(EquipmentPresence.UNKNOWN, other.victronPresence)
         assertFalse(vehicle.auxiliaryFuelConsumerPresent)
-        assertTrue(Vehicle("own", "Jumper", heaterPresent = true).auxiliaryFuelConsumerPresent)
+        assertTrue(Vehicle("own", "Vehículo de prueba", heaterPresent = true).auxiliaryFuelConsumerPresent)
         assertFalse(Vehicle("absent", "Sin calefacción", heaterPresent = true,
             heaterPresence = EquipmentPresence.ABSENT).auxiliaryFuelConsumerPresent)
         assertTrue(Vehicle("present", "Con calefacción", heaterPresence = EquipmentPresence.PRESENT).auxiliaryFuelConsumerPresent)

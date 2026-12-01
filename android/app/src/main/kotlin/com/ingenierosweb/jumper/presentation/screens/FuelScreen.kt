@@ -15,10 +15,8 @@ import com.ingenierosweb.jumper.presentation.HeaterActions
 import com.ingenierosweb.jumper.domain.FuelCosts
 
 @Composable internal fun FuelScreen(state: AppState, journey: JourneyActions, refueling: RefuelingActions, heater: HeaterActions) {
-    if (state.activeVehicle?.profile != com.ingenierosweb.jumper.domain.VehicleProfile.JUMPER_DCU102) {
-        AutomaticFuelPanel(state, refueling.confirmPetrolEngine)
-        HorizontalDivider(Modifier.padding(vertical = 20.dp))
-    }
+    AutomaticFuelPanel(state, refueling.confirmPetrolEngine)
+    HorizontalDivider(Modifier.padding(vertical = 20.dp))
     ConsumptionSegmentPanel(state.consumptionSegment, state.recording, journey.resetConsumptionSegment)
     HorizontalDivider(Modifier.padding(vertical = 20.dp))
     TankPanel(state, journey.stop, journey.configureTank)

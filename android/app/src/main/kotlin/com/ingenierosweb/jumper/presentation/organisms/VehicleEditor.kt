@@ -24,7 +24,7 @@ import com.ingenierosweb.jumper.presentation.molecules.AutocompleteField
     var model by remember(vehicle?.id) { mutableStateOf(vehicle?.model ?: "") }
     var year by remember(vehicle?.id) { mutableStateOf(vehicle?.year ?: "") }
     var owned by remember(vehicle?.id) { mutableStateOf(vehicle?.owned ?: false) }
-    var profile by remember(vehicle?.id) { mutableStateOf(vehicle?.profile ?: VehicleProfile.STANDARD) }
+    val profile = VehicleProfile.STANDARD
     var protocol by remember(vehicle?.id) { mutableStateOf(vehicle?.protocol ?: ObdProtocol.AUTO) }
     var heater by remember(vehicle?.id) { mutableStateOf(vehicle?.heaterPresence ?: EquipmentPresence.UNKNOWN) }
     var victron by remember(vehicle?.id) { mutableStateOf(vehicle?.victronPresence ?: EquipmentPresence.UNKNOWN) }
@@ -34,9 +34,8 @@ import com.ingenierosweb.jumper.presentation.molecules.AutocompleteField
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (technicalLocked) Text("Desconecta para cambiar el perfil o el protocolo. La ficha descriptiva se puede guardar ahora.", style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(name, { name = it }, enabled = !busy, label = { Text("Nombre") }, singleLine = true)
-            Text("Sugerencias locales de vehículos. Puedes escribir otra marca o modelo; no indican compatibilidad electrónica.", style = MaterialTheme.typography.bodySmall)
-            AutocompleteField("Marca", make, VehicleCatalog.makes(make), { make = it }, enabled = !busy)
-            AutocompleteField("Modelo", model, VehicleCatalog.models(make, model), { model = it }, enabled = !busy)
+            OutlinedTextField(make, { make = it }, enabled = !busy, label = { Text("Marca") }, singleLine = true)
+            OutlinedTextField(model, { model = it }, enabled = !busy, label = { Text("Modelo") }, singleLine = true)
             AutocompleteField("Año", year, VehicleCatalog.years(year, java.time.Year.now().value), { year = it },
                 enabled = !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
             ToggleLine("Vehículo propio (desactivado: visita)", owned, !busy) { owned = it }
@@ -61,19 +60,10 @@ import com.ingenierosweb.jumper.presentation.molecules.AutocompleteField
                 Text(if (technicalExpanded) "Ocultar ajustes de conexión" else "Ajustes de conexión avanzados")
             }
             if (technicalExpanded) {
-            Text("Perfil de comunicación", style = MaterialTheme.typography.titleSmall)
-
-            Row(Modifier.fillMaxWidth().selectable(enabled = !busy && !technicalLocked, selected = profile == VehicleProfile.STANDARD, role = Role.RadioButton, onClick = { if (profile != VehicleProfile.STANDARD) protocol = ObdProtocol.AUTO; profile = VehicleProfile.STANDARD })) { RadioButton(profile == VehicleProfile.STANDARD, onClick = null, enabled = !busy && !technicalLocked); Text("OBD estándar", Modifier.padding(top = 12.dp)) }
-            Row(Modifier.fillMaxWidth().selectable(enabled = !busy && !technicalLocked, selected = profile == VehicleProfile.JUMPER_DCU102, role = Role.RadioButton, onClick = { profile = VehicleProfile.JUMPER_DCU102; protocol = ObdProtocol.KWP_FAST })) { RadioButton(profile == VehicleProfile.JUMPER_DCU102, onClick = null, enabled = !busy && !technicalLocked); Text("Jumper DCU102 · explícito", Modifier.padding(top = 12.dp)) }
-            Row(Modifier.fillMaxWidth().selectable(enabled = !busy && !technicalLocked, selected = profile == VehicleProfile.FORD_FIESTA_2002, role = Role.RadioButton, onClick = { profile = VehicleProfile.FORD_FIESTA_2002; protocol = ObdProtocol.CAN11_500 })) { RadioButton(profile == VehicleProfile.FORD_FIESTA_2002, onClick = null, enabled = !busy && !technicalLocked); Text("Ford Fiesta 2002–2008 · CAN", Modifier.padding(top = 12.dp)) }
-            if (profile == VehicleProfile.FORD_FIESTA_2002) Text("Motor/emisiones por CAN 11 bits a 500 kbit/s. Se verifica el VIN al conectar. Las señales ausentes no se sustituyen por valores calculados.", style = MaterialTheme.typography.bodySmall)
-            Text("Conserva DCU102 si ya está verificado para tu Jumper. El VIN no confirma este perfil.", style = MaterialTheme.typography.bodySmall)
-            if (profile == VehicleProfile.STANDARD) {
                 Text("Automático busca los protocolos y las consultas compatibles al conectar. La selección manual se reserva para comprobar una conexión conocida.", style = MaterialTheme.typography.bodySmall)
                 ObdProtocol.entries.forEach { option ->
                     Row(Modifier.fillMaxWidth().selectable(enabled = !busy && !technicalLocked, selected = protocol == option, role = Role.RadioButton, onClick = { protocol = option })) { RadioButton(protocol == option, onClick = null, enabled = !busy && !technicalLocked); Text(option.label, Modifier.padding(top = 12.dp)) }
                 }
-            }
             }
             Text("El VIN se asocia al confirmar una lectura válida; no se deduce de marca o modelo.", style = MaterialTheme.typography.bodySmall)
         }

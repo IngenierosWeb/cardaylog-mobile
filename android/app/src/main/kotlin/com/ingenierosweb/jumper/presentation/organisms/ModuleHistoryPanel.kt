@@ -13,17 +13,17 @@ import com.ingenierosweb.jumper.presentation.atoms.localDateLabel
 import com.ingenierosweb.jumper.presentation.molecules.Disclosure
 import com.ingenierosweb.jumper.presentation.molecules.InfoLine
 
-@Composable internal fun FordModulesPanel(state: AppState) {
-    val report = state.fordModuleReport
-    if (report == null && !state.fordModulesBusy && state.fordModulesError == null) return
+@Composable internal fun ModuleHistoryPanel(state: AppState) {
+    val report = state.moduleHistoryReport
+    if (report == null && !state.moduleHistorysBusy && state.moduleHistorysError == null) return
     HorizontalDivider(Modifier.padding(vertical = 16.dp))
-    Text("Módulos Ford Fiesta", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+    Text("Historial de módulos", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
     Text("Vehículo: ${state.activeVehicle?.name ?: "sin identificar"}", style = MaterialTheme.typography.bodySmall)
-    if (state.fordModulesBusy) {
+    if (state.moduleHistorysBusy) {
         LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
         Text("Consultando módulos automáticamente…")
     }
-    state.fordModulesError?.let { Text(it, Modifier.padding(vertical = 8.dp)) }
+    state.moduleHistorysError?.let { Text(it, Modifier.padding(vertical = 8.dp)) }
     if (report == null) return
     Text("Lectura guardada · ${localDateLabel(report.utc)}", style = MaterialTheme.typography.bodySmall)
     Text("${report.modules.size} módulos del perfil · ${report.modules.count { it.ecuResponded }} con respuesta",
@@ -34,16 +34,13 @@ import com.ingenierosweb.jumper.presentation.molecules.InfoLine
         OutlinedCard(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             Column(Modifier.padding(16.dp)) {
                 Text(module.target.label, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-                Text(fordModuleResponseLabel(module), style = MaterialTheme.typography.bodyMedium)
-                InfoLine("Averías", fordModuleFaultLabel(module))
-                if (module.target.id == "IPC") InfoLine("Lista de códigos", fordIpcListLabel(module))
-                module.identityFields.forEach { (key, value) -> InfoLine(fordIdentityLabel(key), value) }
+                Text(moduleHistoryResponseLabel(module), style = MaterialTheme.typography.bodyMedium)
+                InfoLine("Averías", moduleHistoryFaultLabel(module))
+                module.identityFields.forEach { (key, value) -> InfoLine(moduleIdentityLabel(key), value) }
                 module.codes.forEach { code ->
                     Text("${code.code} · ${code.description}", Modifier.padding(top = 8.dp))
                 }
                 Disclosure("Detalles técnicos de ${module.target.label}") {
-                    Text("Protocolo: ${module.target.protocol.label} · destino ${module.target.requestHeader} · respuesta esperada ${module.target.responseEcu}",
-                        style = MaterialTheme.typography.bodySmall)
                     module.reads.forEach { read ->
                         Text("${read.command} · ${read.status.name} · ${read.message}", style = MaterialTheme.typography.bodySmall)
                         read.negativeResponseCode?.let { Text("Respuesta negativa: 0x${it.toString(16).uppercase()}", style = MaterialTheme.typography.bodySmall) }
@@ -55,34 +52,21 @@ import com.ingenierosweb.jumper.presentation.molecules.InfoLine
     }
 }
 
-internal fun fordIpcListLabel(module: FordModuleResult): String {
-    val read = module.reads.lastOrNull { it.command in FordIpcFaultProtocol.commands }
-        ?: return "No consultada en este informe"
-    return when (read.status) {
-        FaultStatus.OK -> if (read.faultCount == null) "Lectura incompleta; lista no confirmada"
-            else if (module.faultCount == null) "Lista recibida; no coincide con el contador"
-            else "Leída · ${read.faultCount} códigos almacenados"
-        FaultStatus.NO_DATA -> "Sin respuesta; no acredita una lista vacía"
-        FaultStatus.UNSUPPORTED -> "Consulta no compatible o sin estados suficientes"
-        FaultStatus.ERROR -> "Lectura incompleta; lista no confirmada"
-    }
-}
-
-internal fun fordModuleResponseLabel(module: FordModuleResult): String = when {
+internal fun moduleHistoryResponseLabel(module: ModuleHistoryResult): String = when {
     module.ecuResponded -> "Módulo con respuesta"
     module.status == FaultStatus.UNSUPPORTED -> "Consulta no compatible con el adaptador o el módulo"
     module.status == FaultStatus.ERROR -> "Consulta incompleta por error"
     else -> "Sin respuesta en esta lectura"
 }
 
-internal fun fordModuleFaultLabel(module: FordModuleResult): String = when {
+internal fun moduleHistoryFaultLabel(module: ModuleHistoryResult): String = when {
     module.ecuResponded && module.faultCount != null -> if (module.faultCount == 0) "0 confirmadas en esta lectura"
         else "${module.faultCount} comunicadas" + if (module.codes.isEmpty()) " · códigos sin decodificar" else ""
     module.codes.isNotEmpty() -> "${module.codes.size} códigos recibidos · total no confirmado"
     else -> "Sin lectura confirmada"
 }
 
-private fun fordIdentityLabel(key: String): String = when (key.lowercase()) {
+private fun moduleIdentityLabel(key: String): String = when (key.lowercase()) {
     "vin" -> "VIN recibido"
     "hardware", "hardware_number", "hardware_reference" -> "Referencia de hardware"
     "software", "software_number", "software_reference" -> "Referencia de software"

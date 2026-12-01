@@ -25,9 +25,7 @@ import com.ingenierosweb.jumper.presentation.atoms.localDateLabel
             .ifBlank { "Completa marca, modelo y año en Garaje para contextualizar la lectura." },
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    Disclosure("alcance de la lectura") { Text(if (state.activeVehicle?.profile == VehicleProfile.JUMPER_DCU102)
-        "Lectura de solo lectura: OBD de motor/emisiones y datos DCU102 del fabricante cuando estén disponibles. No cubre necesariamente ABS, airbag o carrocería. Un código orienta la revisión; no es un diagnóstico mecánico definitivo."
-        else "Consulta automática OBD o UDS según el protocolo detectado. Se consultan las direcciones que responden; no acredita cobertura completa de ABS, airbag o carrocería. Un código orienta la revisión; no es un diagnóstico mecánico definitivo.",
+    Disclosure("alcance de la lectura") { Text("Consulta automática OBD o UDS según el protocolo detectado. Se consultan las direcciones que responden; no acredita cobertura completa de ABS, airbag o carrocería. Un código orienta la revisión; no es un diagnóstico mecánico definitivo.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     val busy = state.faultsBusy || AppOperation.SCAN_FAULTS in state.operations
     AsyncActionButton(if (state.faultReport == null) "Leer averías" else "Actualizar lectura", "Leyendo averías…", busy, onScan,

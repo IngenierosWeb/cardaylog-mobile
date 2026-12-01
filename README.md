@@ -6,9 +6,13 @@ Clientes móviles de CarDayLog para registrar viajes con un adaptador OpenDiag B
 
 En `android/`, compila con JDK 21, Android SDK 36 y `./gradlew :app:assembleDebug`. El paquete conserva el identificador `com.ingenierosweb.jumper` para las actualizaciones. Para compilar la entrega de Play, configura la clave de subida y ejecuta `./gradlew :app:bundleRelease`.
 
+Los viajes y las lecturas OBD estándar funcionan con la configuración genérica del móvil. Cuando Android identifica el bastidor y hay una cuenta vinculada, puede solicitar al archivo privado las señales adicionales autorizadas para ese vehículo. El servidor selecciona los comandos de lectura, las unidades y las fórmulas. El teléfono comprueba el protocolo y la centralita antes de usar una señal. Sin conexión al archivo o sin un perfil asignado, siguen disponibles las funciones genéricas compatibles con el vehículo.
+
+Para comprobar un APK de distribución ejecuta `python scripts/check-public-profiles.py --apk ruta/al/archivo.apk`. La comprobación busca patrones de perfiles o identificadores de vehículo en el código público, los recursos y el APK. Las pruebas utilizan datos sintéticos.
+
 ## iPhone
 
-En macOS, instala Xcode y XcodeGen, abre `ios/`, ejecuta `swift test`, después `xcodegen generate` y abre `CarDayLog.xcodeproj`. El proyecto requiere iOS 17 o posterior. El identificador previsto es `com.ingenierosweb.cardaylog`.
+En macOS, instala Xcode y XcodeGen, abre `ios/`, ejecuta `swift test`, después `xcodegen generate` y abre `CarDayLog.xcodeproj`. El proyecto requiere iOS 17 o posterior. Su identificador es `com.ingenierosweb.cardaylog`.
 
 Añade un vehículo en Garaje, enciende el adaptador y búscalo desde Viaje. Se usa el servicio UART BLE de OpenDiag y el PID estándar de velocidad. Cuando aparezca la primera lectura, pulsa **Iniciar viaje**. La distancia se integra entre muestras próximas. Un corte de conexión cierra el registro como interrumpido. Los viajes se guardan en el iPhone. Desde Garaje se puede autorizar una cuenta de archivo, enviar los resúmenes pendientes y abrir el portal para consultar los datos sincronizados. La disponibilidad de cada vehículo en el portal depende de los permisos de la cuenta.
 

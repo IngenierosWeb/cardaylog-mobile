@@ -60,6 +60,10 @@ class CloudArchiveRuntime private constructor(private val context: Context) {
     private val lifecycle = UploadLifecycleStatus(File(context.filesDir, "app-diagnostics/upload-lifecycle-latest.json"))
     private val runningJobOwners = java.util.concurrent.ConcurrentHashMap<Int, Job>()
     @Volatile private var settings: CloudArchiveSettings? = null
+    internal fun linkedProfileAccount(): CloudArchiveSettings? = settings?.takeIf {
+        it.endpoint == CloudArchiveActivation.ENDPOINT && it.accountEmail.isNotBlank() && it.token.isNotBlank()
+    }
+
     private var store: CloudArchiveSettingsStore? = null
     internal val accountLink by lazy {
         ArchiveAccountLink(CloudArchiveSettingsStore(context),
