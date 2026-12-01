@@ -20,3 +20,14 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     scheme:
       gatherCoverageData: false
+      testTargets: [CarDayLogUITests]
+  CarDayLogUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: CarDayLog
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ingenierosweb.cardaylog.uitests
+        GENERATE_INFOPLIST_FILE: YES

@@ -43,7 +43,7 @@ struct GarageView: View {
                                     Spacer()
                                     if garage.selected?.id == car.id { Image(systemName: "checkmark").accessibilityLabel("Seleccionado") }
                                 }
-                            }.disabled(garage.active != nil)
+                            }.accessibilityIdentifier("vehicle-" + car.name).disabled(garage.active != nil)
                         }
                         Button("Añadir vehículo", systemImage: "plus") { adding = true }.disabled(garage.active != nil)
                     }

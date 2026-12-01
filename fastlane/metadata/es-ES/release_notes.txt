@@ -1,0 +1,1 @@
+Registra viajes con OpenDiag BLE, consulta la distancia y duración de cada trayecto y envía los resúmenes a tu archivo de CarDayLog.
