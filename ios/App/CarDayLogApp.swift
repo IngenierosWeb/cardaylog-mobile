@@ -27,6 +27,8 @@ struct GarageView: View {
     @ObservedObject var archive: Archive
     @State private var newName = ""
     @State private var adding = false
+    @State private var identifying = false
+    @State private var chassis = ""
     @State private var tab = 0
 
     var body: some View {
@@ -46,6 +48,16 @@ struct GarageView: View {
                             }.accessibilityIdentifier("vehicle-" + car.name).disabled(garage.active != nil)
                         }
                         Button("Añadir vehículo", systemImage: "plus") { adding = true }.disabled(garage.active != nil)
+                    }
+                    if let car = garage.selected {
+                        Section(car.name) {
+                            if let vin = car.vin {
+                                LabeledContent("Bastidor", value: vin)
+                            } else {
+                                Button("Añadir número de bastidor") { identifying = true }
+                                Text("El bastidor permite reunir los viajes de este vehículo en el archivo de tu cuenta.").font(.footnote)
+                            }
+                        }
                     }
                     Section("Cuenta y archivo") {
                         if let email = archive.email {
@@ -70,6 +82,15 @@ struct GarageView: View {
                     Button("Guardar") { garage.add(newName); newName = "" }
                     Button("Cancelar", role: .cancel) { newName = "" }
                 }
+                .alert("Número de bastidor", isPresented: $identifying) {
+                    TextField("VIN de 17 caracteres", text: $chassis)
+                        .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                    Button("Guardar") {
+                        if let car = garage.selected { garage.identify(car.id, vin: chassis) }
+                        chassis = ""
+                    }.disabled(GarageVehicle.normalizedVIN(chassis) == nil)
+                    Button("Cancelar", role: .cancel) { chassis = "" }
+                } message: { Text("Copia los 17 caracteres del vehículo que tienes seleccionado.") }
             }.tabItem { Label("Garaje", systemImage: "car.2") }.tag(0)
 
             NavigationStack {

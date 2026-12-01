@@ -1,4 +1,5 @@
 import CoreBluetooth
+import Combine
 import Foundation
 
 struct Adapter: Identifiable {

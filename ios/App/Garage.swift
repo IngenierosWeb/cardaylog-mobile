@@ -56,6 +56,11 @@ final class Garage: ObservableObject {
         guard active == nil, vehicles.contains(where: { $0.id == id }) else { return }
         change { $0.selected = id }
     }
+    func identify(_ id: UUID, vin: String) {
+        guard let value = GarageVehicle.normalizedVIN(vin),
+              let index = vehicles.firstIndex(where: { $0.id == id && $0.vin == nil }) else { return }
+        change { $0.vehicles[index].vin = value }
+    }
     func start() {
         guard active == nil, let selected else { return }
         change { $0.active = Journey(id: UUID(), vehicleID: selected.id, started: Date()) }

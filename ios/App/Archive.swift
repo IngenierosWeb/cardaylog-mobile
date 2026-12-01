@@ -74,7 +74,7 @@ private final class SameOrigin: NSObject, URLSessionTaskDelegate {
             var next = account; next.pending = nil; try save(next)
             throw ArchiveProblem("La solicitud ha caducado. Solicita un nuevo código.")
         }
-        guard status == 200, let result = try JSONSerialization.jsonObject(with:data) as? [String:Any] else {
+        guard status == 200 || status == 201, let result = try JSONSerialization.jsonObject(with:data) as? [String:Any] else {
             throw ArchiveProblem(status == 429 ? "Espera unos segundos antes de comprobar el código." : "El archivo no ha aceptado la solicitud. Comprueba la conexión y los permisos.")
         }
         return result
@@ -94,8 +94,10 @@ private final class SameOrigin: NSObject, URLSessionTaskDelegate {
             guard SecRandomCopyBytes(kSecRandomDefault,keyBytes.count,&keyBytes) == errSecSuccess else { throw ArchiveProblem("No se pudo generar la solicitud.") }
             let candidate = Data(keyBytes).base64EncodedString().replacingOccurrences(of:"+",with:"-").replacingOccurrences(of:"/",with:"_").replacingOccurrences(of:"=",with:"")
             let reply = try await post("device-link/start",["producerId":account.producer,"credentialSha256":digest(Data(candidate.utf8))], token:account.token)
-            guard let code = reply["userCode"] as? String, code.range(of:"^[A-HJ-NP-Z2-9]{8}$",options:.regularExpression) != nil,
-                  let secret = reply["deviceCode"] as? String else { throw ArchiveProblem("Código de vinculación no válido.") }
+            guard let rawCode = reply["userCode"] as? String, let secret = reply["deviceCode"] as? String,
+                  secret.range(of:"^[A-Za-z0-9_-]{32,128}$",options:.regularExpression) != nil else { throw ArchiveProblem("Código de vinculación no válido.") }
+            let code = rawCode.replacingOccurrences(of:"-",with:"")
+            guard code.range(of:"^[A-HJ-NP-Z2-9]{8}$",options:.regularExpression) != nil else { throw ArchiveProblem("Código de vinculación no válido.") }
             var next = account
             next.pending = Attempt(candidate:candidate,deviceCode:secret,userCode:code)
             try save(next)
@@ -127,7 +129,8 @@ private final class SameOrigin: NSObject, URLSessionTaskDelegate {
             guard let token = account.token else { return }
             for trip in garage.pending {
                 guard let end = trip.ended, let car = garage.vehicles.first(where: { $0.id == trip.vehicleID }) else { continue }
-                let vehicle = ["id":car.id.uuidString.lowercased(),"name":car.name]
+                guard let vin = car.vin else { continue }
+                let vehicle = ["id":car.id.uuidString.lowercased(),"name":car.name,"vin":vin]
                 let iso = ISO8601DateFormatter()
                 let payload: [String:Any] = ["vehicle":vehicle,"started":iso.string(from:trip.started),"ended":iso.string(from:end),
                     "duration_seconds":max(0,end.timeIntervalSince(trip.started)),"distance_km":trip.distanceKm,
@@ -140,7 +143,11 @@ private final class SameOrigin: NSObject, URLSessionTaskDelegate {
                 guard reply["next_offset"] as? Int == bytes.count else { throw ArchiveProblem("El archivo no ha confirmado el viaje.") }
                 garage.markUploaded(trip.id)
             }
-            message = garage.pending.isEmpty ? "Viajes enviados al archivo." : "Quedan viajes pendientes."
+            if garage.pending.contains(where: { trip in garage.vehicles.first(where: { $0.id == trip.vehicleID })?.vin == nil }) {
+                message = "Para enviar los viajes pendientes, selecciona su vehículo y añade el número de bastidor."
+            } else {
+                message = garage.pending.isEmpty ? "Viajes enviados al archivo." : "Quedan viajes pendientes."
+            }
         }
     }
     private func digest(_ data: Data) -> String { SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined() }

@@ -3,6 +3,13 @@ import Foundation
 struct GarageVehicle: Codable, Identifiable {
     let id: UUID
     let name: String
+    var vin: String?
+
+    static func normalizedVIN(_ input: String) -> String? {
+        let value = input.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard value.range(of: "^[A-HJ-NPR-Z0-9]{17}$", options: .regularExpression) != nil else { return nil }
+        return value
+    }
 }
 
 struct Journey: Codable, Identifiable {
