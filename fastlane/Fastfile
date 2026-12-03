@@ -24,12 +24,20 @@ platform :ios do
     team = ENV.fetch("APPLE_TEAM_ID")
     profile = ENV.fetch("PROFILE_UUID")
     UI.user_error!("Invalid Apple team or profile") unless team.match?(/\A[A-Z0-9]{10}\z/) && profile.match?(/\A[0-9A-Fa-f-]{36}\z/)
+    tag = ENV.fetch("GITHUB_REF_NAME")
+    beta = /\Av\d+\.\d+\.\d+-ios\.([1-9]\d*)\z/.match(tag)
+    settings = "CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=#{team} PROVISIONING_PROFILE_SPECIFIER=#{profile} CODE_SIGN_IDENTITY='Apple Distribution'"
+    settings += " CURRENT_PROJECT_VERSION=#{beta[1]}" if beta
     ipa = build_app(
       project: File.expand_path("../ios/CarDayLog.xcodeproj", __dir__), scheme: "CarDayLog",
       export_method: "app-store", output_directory: ENV.fetch("RUNNER_TEMP"),
-      xcargs: "CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=#{team} PROVISIONING_PROFILE_SPECIFIER=#{profile} CODE_SIGN_IDENTITY='Apple Distribution'",
+      xcargs: settings,
       export_options: { teamID: team, signingStyle: "manual", provisioningProfiles: { "com.ingenierosweb.cardaylog" => profile } }
     )
+    if beta
+      upload_to_testflight(api_key: key, ipa: ipa, skip_waiting_for_build_processing: true, distribute_external: false)
+      next
+    end
     upload_to_app_store(
       api_key: key, app_identifier: "com.ingenierosweb.cardaylog", ipa: ipa,
       app_version: ENV.fetch("GITHUB_REF_NAME").delete_prefix("v"),

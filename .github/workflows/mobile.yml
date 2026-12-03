@@ -60,7 +60,7 @@ jobs:
           if-no-files-found: error
 
   google-play:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-ios.')
     needs: [android, ios]
     runs-on: ubuntu-latest
     environment: google-play

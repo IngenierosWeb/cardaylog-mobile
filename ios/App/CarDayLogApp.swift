@@ -74,6 +74,7 @@ struct GarageView: View {
                         }
                         if !archive.message.isEmpty { Text(archive.message).font(.footnote) }
                         Link("Consultar el garaje sincronizado", destination: URL(string:"https://cardaylog-web.vercel.app/")!)
+                        Link("Eliminar mi cuenta de CarDayLog", destination: URL(string:"https://cardaylog-web.vercel.app/01-eliminar-cuenta.html")!)
                     }
                 }
                 .navigationTitle("Garaje")

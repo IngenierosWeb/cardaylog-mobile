@@ -22,6 +22,8 @@ Las ramas principales y las solicitudes de cambio compilan los dos clientes. Una
 
 Configura los siguientes entornos de GitHub Actions en el repositorio. Usa las credenciales de distribución específicas de la aplicación. Mantén las claves privadas fuera de Git.
 
+Para preparar una compilación de iPhone para TestFlight, usa una etiqueta protegida `v<versión>-ios.<compilación>`, con un número disponible superior al de la versión base. Esta etiqueta ejecuta las pruebas y sube el binario de iOS a TestFlight. El envío a revisión de la tienda se gestiona por separado.
+
 | Entorno | Secretos | Variables |
 | --- | --- | --- |
 | `google-play` | `ANDROID_UPLOAD_P12_BASE64`, `ANDROID_UPLOAD_PASSWORD`, `PLAY_PUBLISHER_JSON` | `ANDROID_UPLOAD_ALIAS` |
