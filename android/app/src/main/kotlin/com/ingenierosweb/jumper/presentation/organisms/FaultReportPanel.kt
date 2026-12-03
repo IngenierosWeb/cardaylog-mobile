@@ -28,7 +28,7 @@ import com.ingenierosweb.jumper.presentation.atoms.localDateLabel
     Disclosure("alcance de la lectura") { Text("Consulta automática OBD o UDS según el protocolo detectado. Se consultan las direcciones que responden; no acredita cobertura completa de ABS, airbag o carrocería. Un código orienta la revisión; no es un diagnóstico mecánico definitivo.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     val busy = state.faultsBusy || AppOperation.SCAN_FAULTS in state.operations
-    AsyncActionButton(if (state.faultReport == null) "Leer averías" else "Actualizar lectura", "Leyendo averías…", busy, onScan,
+    AsyncActionButton(if (state.faultReport == null) "Leer averías e identificar módulos" else "Actualizar averías y módulos", "Leyendo averías…", busy, onScan,
         Modifier.fillMaxWidth().padding(vertical = 12.dp), enabled = state.identityConfirmed && state.connectionStatus.canReadFaults && !state.demo)
     if (busy) {
         Text("Lectura en curso", style = MaterialTheme.typography.titleMedium)

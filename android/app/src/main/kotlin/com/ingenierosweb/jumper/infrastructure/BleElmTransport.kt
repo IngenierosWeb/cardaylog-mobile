@@ -5,6 +5,10 @@ import android.annotation.SuppressLint
 import android.bluetooth.*
 import android.content.Context
 import android.os.Build
+import com.ingenierosweb.jumper.domain.ObdProtocol
+import com.ingenierosweb.jumper.domain.ProfileDiagnosticRead
+import com.ingenierosweb.jumper.domain.ProfileReadCommand
+import com.ingenierosweb.jumper.domain.ProfileRoute
 import com.ingenierosweb.jumper.domain.ElmPromptFramer
 import com.ingenierosweb.jumper.domain.VinAccess
 import com.ingenierosweb.jumper.domain.VehicleProfile
@@ -31,6 +35,10 @@ class BleElmTransport(private val context: Context, private val repository: AppR
         private val CCC = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
     }
     private val requestLock = Mutex()
+    private val reportedEcus = com.ingenierosweb.jumper.domain.ObservedDiagnosticEcus()
+    fun observedEcus() = reportedEcus.snapshot()
+    fun identitySources() = reportedEcus.identitySources()
+    fun confirmIdentitySource(ecu: String) = reportedEcus.confirmIdentitySource(ecu)
     private val connectionId = UUID.randomUUID().toString().take(8)
     private val session = repository.beginLink()
     private val generation = session.first
@@ -145,29 +153,88 @@ class BleElmTransport(private val context: Context, private val repository: AppR
             return exchange(signal.command, 4_000, signal, ecu, current)
         } finally {
             vinAccess = null
-            if (!closed) {
-                val restored = request(protocol.header)
-                check(restored.trim().trimEnd('>').trim() == "OK") { "El adaptador no ha restablecido la dirección OBD" }
+            restoreProfileRouting(protocol)
+        }
+    }
+
+    internal suspend fun requestProfileDiagnostic(read: ProfileDiagnosticRead, route: ProfileRoute, ecu: String,
+        protocol: ObdProtocol, remainingMs: Long, current: () -> Boolean): String? {
+        if (!current()) return null
+        try {
+            for (step in route.preparation()) {
+                if (!current() || exchange(step.command, 4_000, step, ecu, current).trim().trimEnd('>').trim() != "OK") return null
             }
+            val reply = exchange(route.command, 4_000, route, ecu, current)
+            if (reply.trim().trimEnd('>').trim() != "OK" || !current()) return null
+            route.receiveFilter()?.let { filter ->
+                val accepted = exchange(filter.command, 4_000, filter, ecu, current)
+                if (accepted.trim().trimEnd('>').trim() != "OK" || !current()) return null
+            }
+            val timeout = if (read.format == com.ingenierosweb.jumper.domain.DiagnosticFormat.DTC) 65_000L else 8_000L
+            return exchange(read.command, minOf(timeout, remainingMs), read, ecu, current)
+        } finally {
+            if (route.switchesBus && !closed) restoreStandardBus(protocol)
+            else restoreProfileRouting(protocol, route.resetFilter())
+        }
+    }
+
+    internal suspend fun restoreStandardBus(protocol: ObdProtocol) {
+        if (closed) return
+        try {
+            for (command in com.ingenierosweb.jumper.domain.StandardObdProtocol.initialization(protocol)) {
+                val lines = request(command).replace('>', '\n').lineSequence().map(String::trim)
+                    .filter { it.isNotEmpty() && it != command }.toList()
+                val ok = if (command == "ATZ") lines.singleOrNull()?.matches(Regex("(ELM327|STN[0-9]+|OPENDIAG)\\b.*", RegexOption.IGNORE_CASE)) == true
+                    else lines == listOf("OK")
+                check(ok) { "El adaptador no pudo restaurar la conexión OBD" }
+            }
+        } catch (failure: Exception) {
+            close()
+            throw failure
+        }
+    }
+
+    private suspend fun restoreProfileRouting(protocol: ObdProtocol, filterReset: ProfileReadCommand? = null) {
+        if (closed) return
+        try {
+            if (filterReset != null) {
+                val reply = exchange(filterReset.command, 4_000, filterReset)
+                check(reply.trim().trimEnd('>').trim() == "OK") { "El adaptador no ha restaurado la recepción OBD" }
+            }
+            val restored = request(protocol.header)
+            check(restored.trim().trimEnd('>').trim() == "OK") { "El adaptador no ha restablecido la dirección OBD" }
+        } catch (failure: Exception) {
+            close()
+            throw failure
         }
     }
 
     suspend fun request(command: String, timeoutMs: Long = 10_000): String = exchange(command, timeoutMs)
 
+    internal suspend fun requestIdentity(step: ProfileReadCommand, current: () -> Boolean) =
+        exchange(step.command, 8_000, step, current = current)
+
     private suspend fun exchange(command: String, timeoutMs: Long,
-        signal: com.ingenierosweb.jumper.domain.ProfileSignal? = null, ecu: String = "",
+        signal: ProfileReadCommand? = null, ecu: String = "",
         current: () -> Boolean = { true }): String = requestLock.withLock {
-        check(if (signal == null) ReadOnlyCommandPolicy.isAllowed(command, vinAccess, ecuIdentificationProfile, faultTargetHeader) else current() && signal.command == command && vinAccess != null && ecuIdentificationProfile == null && faultTargetHeader == null) {
-            "Comando fuera del perfil de solo lectura"
+        val allowed = if (signal == null) {
+            ReadOnlyCommandPolicy.isAllowed(command, vinAccess, ecuIdentificationProfile, faultTargetHeader)
+        } else {
+            current() && signal.command == command && ecuIdentificationProfile == null && faultTargetHeader == null
         }
+        check(allowed) { "Comando fuera del perfil de solo lectura" }
         check(!closed && !terminated.isCompleted) { "Enlace BLE cerrado" }
         try {
             ExchangeDeadline.run(timeoutMs, "El adaptador no ha respondido a ${if (signal == null) command else "la lectura del perfil"} en ${timeoutMs / 1000} segundos") {
                 while (true) {
                     val stale = received.tryReceive().getOrNull() ?: break
-                    if (signal == null) diagnostics.trace("RX_STALE_HEX", stale.joinToString("") { "%02X".format(it) })
+                    if (signal == null) {
+                        diagnostics.trace("RX_STALE_HEX", stale.joinToString("") { "%02X".format(it) })
+                    }
                 }
-                if (signal == null) diagnostics.trace("TX", command)
+                if (signal == null) {
+                    diagnostics.trace("TX", command)
+                }
                 val connection = checkNotNull(gatt)
                 val characteristic = checkNotNull(tx)
                 val bytes = (command + "\r").toByteArray(Charsets.US_ASCII)
@@ -191,16 +258,24 @@ class BleElmTransport(private val context: Context, private val repository: AppR
                 var accepted: String? = null
                 while (accepted == null) {
                     val chunk = received.receive()
-                    if (signal == null) diagnostics.trace("RX_CHUNK_HEX", chunk.joinToString("") { "%02X".format(it) })
+                    if (signal == null) {
+                        diagnostics.trace("RX_CHUNK_HEX", chunk.joinToString("") { "%02X".format(it) })
+                    }
                     for (response in framer.append(chunk.toString(Charsets.US_ASCII))) {
                         val matches = signal?.matches(response, ecu) ?: ReadOnlyCommandPolicy.matches(command, response, vinAccess, ecuIdentificationProfile, faultTargetHeader)
-                        if (accepted == null && matches) accepted = response
-                        else if (signal == null) diagnostics.trace("RX_IGNORED", "link=$connectionId expected=$command response=$response")
+                        if (accepted == null && matches) {
+                            accepted = response
+                        } else if (signal == null) {
+                            diagnostics.trace("RX_IGNORED", "link=$connectionId expected=$command response=$response")
+                        }
                     }
                 }
                 val answer = checkNotNull(accepted)
-                if (signal == null) diagnostics.trace("RX", answer)
-                if (signal == null) repository.update { it.copy(lastTrace = "$command → " + answer.replace("\r", " ").replace("\n", " ").take(160)) }
+                if (signal == null) {
+                    reportedEcus.record(command, answer)
+                    diagnostics.trace("RX", answer)
+                    repository.update { it.copy(lastTrace = "$command → " + answer.replace("\r", " ").replace("\n", " ").take(160)) }
+                }
                 answer
             }
         } catch (error: Exception) {
@@ -224,6 +299,7 @@ class BleElmTransport(private val context: Context, private val repository: AppR
         gatt = null; received.close()
     }
     fun publishProtocol(protocol: com.ingenierosweb.jumper.domain.ObdProtocol?, source: String) {
+        reportedEcus.select(protocol)
         check(repository.publishLinkProtocol(generation, protocol, source)) { "El enlace ha caducado antes de verificar el protocolo" }
     }
     fun confirmIdentity(vehicle: com.ingenierosweb.jumper.domain.Vehicle, protocol: com.ingenierosweb.jumper.domain.ObdProtocol, source: String) {

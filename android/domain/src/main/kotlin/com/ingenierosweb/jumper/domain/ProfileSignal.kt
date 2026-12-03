@@ -2,10 +2,10 @@ package com.ingenierosweb.jumper.domain
 
 /** One bounded, read-only diagnostic request to an ECU observed on the current bus. */
 class ProfileSignal(
-    val key: String, val label: String, val unit: String, val command: String,
+    val key: String, val label: String, val unit: String, override val command: String,
     val offset: Int, val width: Int, val signed: Boolean, val scale: Double, val bias: Double,
     val states: List<State> = emptyList(),
-) {
+) : ProfileReadCommand {
     data class State(val mask: Long, val expected: Long, val value: Double)
     init {
         require(key.matches(Regex("[a-z][a-z0-9_]{0,47}")))
@@ -27,7 +27,7 @@ class ProfileSignal(
         val frame = frames.messages.singleOrNull() ?: return null
         return frame.bytes.takeIf { frame.ecu == ecu && frame.ecu != "ELM" }
     }
-    fun matches(response: String, ecu: String): Boolean {
+    override fun matches(response: String, ecu: String): Boolean {
         val lines = response.replace('>', '\n').lineSequence().map(String::trim).filter { it.isNotEmpty() && it != command }.toList()
         if (lines.singleOrNull() in setOf("NO DATA", "?", "ERROR", "CAN ERROR", "UNABLE TO CONNECT", "BUS ERROR", "STOPPED")) return true
         val data = payload(response, ecu) ?: return false

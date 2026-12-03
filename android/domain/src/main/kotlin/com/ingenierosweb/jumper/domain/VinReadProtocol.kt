@@ -3,7 +3,7 @@ package com.ingenierosweb.jumper.domain
 import java.util.Locale
 
 enum class VinAccess { STANDARD, CAN_PHYSICAL, KWP_PHYSICAL }
-enum class VinSource { STANDARD_OBD, UDS_F190, KWP_IDENTIFICATION }
+enum class VinSource { STANDARD_OBD, UDS_F190, KWP_IDENTIFICATION, PRIVATE_PROFILE }
 
 object VinReadProtocol {
     private fun normalize(value: String) = value.uppercase(Locale.ROOT).replace(Regex("\\s+"), "")

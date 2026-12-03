@@ -9,6 +9,8 @@ import javax.net.ssl.HttpsURLConnection
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
+internal class VehicleProfileUnavailable : IOException()
+
 internal class CloudArchiveFailure(val safeMessage: String) : IOException(safeMessage)
 
 internal class CloudArchiveHttp {
@@ -30,6 +32,18 @@ internal class CloudArchiveHttp {
 
     fun vehicleProfile(token: String, vin: String): JSONObject = post(CloudArchiveActivation.ENDPOINT,
         "/v1/vehicle-profile", token, JSONObject().put("vin", vin), maxResponseBytes = 256 * 1024)
+
+    fun identityProfile(token: String, protocol: com.ingenierosweb.jumper.domain.ObdProtocol): com.ingenierosweb.jumper.domain.ProfileVinLookup {
+        val plan = post(CloudArchiveActivation.ENDPOINT, "/v1/vehicle-profile", token,
+            JSONObject().put("identity_protocol", protocol.name))
+        require(plan.opt("schema_version") == 1 && plan.opt("protocol") == protocol.name)
+        val reads = plan.getJSONArray("reference_reads")
+        require(reads.length() in 1..2)
+        return com.ingenierosweb.jumper.domain.ProfileVinLookup(plan.getString("expected_vin"), plan.getString("engine"),
+            plan.getString("reference"), List(reads.length()) { reads.getString(it) }, plan.getString("can_parameters"),
+            plan.getString("request_id"), plan.getString("response_id"), plan.getString("tx_address"),
+            plan.getString("rx_address"), plan.getString("vin_read"))
+    }
 
     fun link(path: String, token: String, request: JSONObject): JSONObject =
         post(CloudArchiveActivation.ENDPOINT, "/v1/device-link/$path", token, request, deviceLink = true)
@@ -56,6 +70,7 @@ internal class CloudArchiveHttp {
             if (token.isNotEmpty()) current.setRequestProperty("Authorization", "Bearer $token")
             current.outputStream.use { it.write(bytes) }
             val status = current.responseCode
+            if (path == "/v1/vehicle-profile" && status == 404) throw VehicleProfileUnavailable()
             if (deviceLink && status !in setOf(200, 201)) throw AccountLinkHttpError(status)
             if (status != 200 && status != 201) throw CloudArchiveFailure(when (status) {
                 401, 403 -> "El servidor no acepta la credencial. Revisa el token."

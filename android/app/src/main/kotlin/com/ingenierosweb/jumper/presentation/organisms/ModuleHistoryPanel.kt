@@ -21,10 +21,14 @@ import com.ingenierosweb.jumper.presentation.molecules.InfoLine
     Text("Vehículo: ${state.activeVehicle?.name ?: "sin identificar"}", style = MaterialTheme.typography.bodySmall)
     if (state.moduleHistorysBusy) {
         LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 8.dp))
-        Text("Consultando módulos automáticamente…")
+        Text("Consultando las centralitas del perfil privado…")
     }
     state.moduleHistorysError?.let { Text(it, Modifier.padding(vertical = 8.dp)) }
     if (report == null) return
+    ModuleReportDetails(report)
+}
+
+@Composable internal fun ModuleReportDetails(report: ModuleHistoryReport) {
     Text("Lectura guardada · ${localDateLabel(report.utc)}", style = MaterialTheme.typography.bodySmall)
     Text("${report.modules.size} módulos del perfil · ${report.modules.count { it.ecuResponded }} con respuesta",
         Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
@@ -54,7 +58,7 @@ import com.ingenierosweb.jumper.presentation.molecules.InfoLine
 
 internal fun moduleHistoryResponseLabel(module: ModuleHistoryResult): String = when {
     module.ecuResponded -> "Módulo con respuesta"
-    module.status == FaultStatus.UNSUPPORTED -> "Consulta no compatible con el adaptador o el módulo"
+    module.status == FaultStatus.UNSUPPORTED -> module.reads.firstOrNull()?.message ?: "Consulta no compatible"
     module.status == FaultStatus.ERROR -> "Consulta incompleta por error"
     else -> "Sin respuesta en esta lectura"
 }
