@@ -10,6 +10,8 @@ Los viajes y las lecturas OBD estándar funcionan con la configuración genéric
 
 Para comprobar un APK de distribución ejecuta `python scripts/check-public-profiles.py --apk ruta/al/archivo.apk`. La comprobación busca patrones de perfiles o identificadores de vehículo en el código público, los recursos y el APK. Las pruebas utilizan datos sintéticos.
 
+En la candidata 0.37.1, **Diagnóstico → Leer averías e identificar módulos** consulta también las identificaciones y averías de las centralitas que han respondido y para las que el servidor autoriza una lectura compatible. El informe indica los módulos que no se han podido consultar. Puedes volver a abrirlo desde el historial de ese vehículo.
+
 ## iPhone
 
 En macOS, instala Xcode y XcodeGen, abre `ios/`, ejecuta `swift test`, después `xcodegen generate` y abre `CarDayLog.xcodeproj`. El proyecto requiere iOS 17 o posterior. Su identificador es `com.ingenierosweb.cardaylog`.

@@ -1,0 +1,1 @@
+Registra viajes OBD y consulta el historial de cada vehículo.

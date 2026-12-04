@@ -444,16 +444,19 @@ class DiagnosticStore(
     @Synchronized fun saveModuleHistoryReport(report: ModuleHistoryReport) {
         val vin = requireNotNull(vehicleDescriptor?.vin)
         val json = ModuleHistoryReportJson.encode(report, vin)
-        val history = File(root, "ford-modules").apply { mkdirs() }
+        val history = File(root, "module-reports").apply { mkdirs() }
         writeJson(File(history, "${UUID.randomUUID()}.json"), json)
-        writeJson(File(root, "ford-modules-latest.json"), json)
+        writeJson(File(root, "module-report-latest.json"), json)
     }
     @Synchronized fun loadModuleHistoryReport(): ModuleHistoryReport? {
         val vin = vehicleDescriptor?.vin ?: return null
-        val file = File(root, "ford-modules-latest.json")
-        if (!file.exists() && !File(file.path + ".bak").exists()) return null
-        return runCatching { ModuleHistoryReportJson.decode(readJson(file), vin) }
-            .getOrElse { event("ford_modules_read_failed", "Se conserva el informe original", it); null }
+        for (name in listOf("module-report-latest.json", "ford-modules-latest.json")) {
+            val file = File(root, name)
+            if (!file.exists() && !File(file.path + ".bak").exists()) continue
+            runCatching { ModuleHistoryReportJson.decode(readJson(file), vin) }.onSuccess { return it }
+                .onFailure { event("module_report_read_failed", "Se conserva el informe original", it) }
+        }
+        return null
     }
     @Synchronized fun saveEcuInventory(inventory: List<LiveEcuInventory>) {
         val vin = requireNotNull(vehicleDescriptor?.vin)

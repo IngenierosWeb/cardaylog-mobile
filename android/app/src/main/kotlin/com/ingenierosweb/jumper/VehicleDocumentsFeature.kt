@@ -77,6 +77,10 @@ import kotlinx.coroutines.runInterruptible
 import java.io.File
 
 @Composable internal fun VehicleDocumentsFeature(vehicle: Vehicle, section: VehicleHistorySection = VehicleHistorySection.DOCUMENTS, nativeRefuels: List<RefuelEntry> = emptyList()) {
+    if (section == VehicleHistorySection.MODULES) {
+        key(vehicle.id, vehicle.vin) { VehicleModuleHistoryFeature(vehicle) }
+        return
+    }
     key(vehicle.id, vehicle.vin) { VehicleDocumentsForSelection(vehicle, section, nativeRefuels) }
 }
 
@@ -398,7 +402,7 @@ import java.io.File
         androidx.compose.material3.Text("Esta ficha no tiene VIN guardado. Sus registros locales siguen disponibles; el expediente externo necesita identificar el vehículo.")
     }
     when (section) {
-        VehicleHistorySection.TRIPS -> Unit
+        VehicleHistorySection.TRIPS, VehicleHistorySection.MODULES -> Unit
         VehicleHistorySection.DOCUMENTS -> VehicleDocumentsPanel(documentsUi, documentActions)
         VehicleHistorySection.REFUELS -> {
             VehicleHistoryRequestStatus(busy, feedback, documentActions.cancel)

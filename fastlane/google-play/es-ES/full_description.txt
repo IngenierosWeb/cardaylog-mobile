@@ -1,0 +1,7 @@
+Conecta un adaptador OpenDiag Bluetooth LE compatible para registrar los viajes de tu vehículo. En el historial puedes consultar la duración y la distancia registradas y, cuando hay posiciones GPS, ver el recorrido.
+
+Cada vehículo tiene su propio garaje de documentos, repostajes y mantenimiento. Desde Diagnóstico puedes consultar las lecturas estándar y los códigos de avería que proporcione el coche.
+
+El móvil guarda los registros localmente. Si tienes acceso al archivo privado de CarDayLog, puedes vincular tu cuenta de Google. Cuando el móvil confirma el bastidor y el servidor tiene un perfil autorizado para ese vehículo, también puedes consultar sus señales adicionales.
+
+Necesitas Android 12 o posterior. Las lecturas dependen del vehículo y del adaptador. El registro del recorrido utiliza la ubicación cuando está habilitada.

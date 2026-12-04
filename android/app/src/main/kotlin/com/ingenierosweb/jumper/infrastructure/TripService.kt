@@ -77,6 +77,8 @@ class TripService : Service() {
     private var explicitlyStopped = false
     private var startAfterIdentification = false
     private var scanRequested = false
+    private class ProfileScanOwner(val link: BleElmTransport, val vehicle: Vehicle, val account: CloudArchiveSettings)
+    private var profileScanOwner: ProfileScanOwner? = null
     private var engineAvailable = false
     private var freshEcuIdentification: EcuIdentificationReport? = null
     @Volatile private var resolvedProtocol: ObdProtocol? = null
@@ -246,6 +248,12 @@ class TripService : Service() {
                         ACTION_SCAN_FAULTS -> {
                             check(repository.state.value.identityConfirmed && repository.state.value.connectionStatus.canReadFaults) { "Conecta y confirma el vehículo antes de leer sus fallos" }
                             if (scanRequested || repository.state.value.faultsBusy) return@withLock
+                            val link = transport
+                            val vehicle = repository.activeVehicle
+                            val account = (application as JumperApplication).cloud.linkedProfileAccount()
+                            repository.update { it.copy(moduleHistorysError = null) }
+                            profileScanOwner = if (link != null && vehicle?.vin != null && account != null)
+                                ProfileScanOwner(link, vehicle, account) else null
                             scanRequested = true
                             repository.update { it.copy(faultsBusy = true, faultScanProgress = FaultScanProgress(0, 4, "Lectura solicitada. Esperando el turno de la consulta actual.")) }
                             connection(ConnectionPhase.READING_FAULTS, "Lectura en cola. Se completará la consulta actual antes de empezar.")
@@ -485,6 +493,7 @@ class TripService : Service() {
                     identificationResult?.cancel(); identificationResult = null
                     repository.markIdentityConfirmed(false)
                     repository.update { it.copy(faultsBusy = false, ecuIdentificationBusy = false, identification = null, vehicleSessionActive = false) }
+                    profileScanOwner = null
                     scanRequested = false
                     repository.endOperation(AppOperation.SCAN_FAULTS)
                     repository.endOperation(AppOperation.VEHICLE_DISCOVERY)
@@ -666,11 +675,13 @@ class TripService : Service() {
         }
     }
 
-    private suspend fun scanFaults(link: BleElmTransport, vehicle: Vehicle) {
+    private suspend fun scanFaults(link: BleElmTransport, vehicle: Vehicle, observed: Set<String>) {
         tripRecording?.breakFuelInterval()
         check(repository.state.value.identityConfirmed) { "Confirma el vehículo antes de leer sus averías" }
         val targetStore = repository.store
         val requestedByUser = scanRequested
+        val owner = profileScanOwner
+        profileScanOwner = null
         scanRequested = false
         val total = if (resolvedDialect == ObdDialect.UDS) repository.state.value.ecuInventory.size.coerceAtLeast(1) + 1
             else 4
@@ -700,6 +711,9 @@ class TripService : Service() {
                 "Lectura guardada. ${result.report.categories.sumOf { it.codes.size }} códigos recibidos."
                 else "Lectura guardada con $incomplete consultas sin resultado completo. Revisa las categorías.")
             result.communicationFailure?.let { engineAvailable = false; throw it }
+            if (requestedByUser && owner != null && owner.link === link && owner.vehicle.id == vehicle.id) {
+                readProfileModules(owner, observed + link.observedEcus(), targetStore)
+            }
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             repository.feedback("La lectura de averías no terminó completamente: ${error.message.orEmpty()}")
@@ -709,6 +723,46 @@ class TripService : Service() {
                 connection(ConnectionPhase.CONFIGURING, "Lectura terminada. Restableciendo los datos del motor.")
             repository.update { it.copy(faultsBusy = false) }
             repository.endOperation(AppOperation.SCAN_FAULTS)
+        }
+    }
+
+    private suspend fun readProfileModules(owner: ProfileScanOwner, observed: Set<String>, targetStore: DiagnosticStore) {
+        val cloud = (application as JumperApplication).cloud
+        val vehicle = owner.vehicle
+        val vin = vehicle.vin ?: return
+        fun sameOwner() = cloud.linkedProfileAccount() === owner.account && VehicleConnection.matches(vehicle, repository.activeVehicle)
+        fun authorized() = sameOwner() && transport === owner.link && repository.state.value.identityConfirmed
+        if (!authorized()) return
+        repository.update { it.copy(moduleHistorysBusy = true, moduleHistorysError = null) }
+        try {
+            val modules = withContext(Dispatchers.IO) {
+                val json = CloudArchiveHttp().vehicleProfile(owner.account.token, vin)
+                VehicleDiagnosticProfile.parse(json, vin)
+            }
+            if (!authorized()) return
+            if (modules.isEmpty()) {
+                repository.update { it.copy(moduleHistorysError = "Sin operaciones de diagnóstico adicionales para esta conexión.") }
+                return
+            }
+            val protocol = protocolFor(vehicle)
+            val result = ReadProfileDiagnostics().execute(modules, java.time.Instant.now().toString(), protocol, observed,
+                ::authorized, { label -> connection(ConnectionPhase.READING_FAULTS, label) }) { read, route, ecu, remaining ->
+                owner.link.requestProfileDiagnostic(read, route, ecu, protocol, remaining, ::authorized)
+            }
+            if (sameOwner()) repository.inVehicleContext(vehicle.id, targetStore) {
+                targetStore.saveModuleHistoryReport(result.report)
+                repository.update { it.copy(moduleHistoryReport = result.report) }
+            }
+            result.transportError?.let { throw it }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: VehicleProfileUnavailable) {
+            if (sameOwner()) repository.update { it.copy(moduleHistorysError = "Sin perfil de diagnóstico disponible para esta cuenta y vehículo.") }
+        } catch (error: Exception) {
+            if (sameOwner()) repository.update { it.copy(moduleHistorysError =
+                "No se completó el diagnóstico del perfil. Las lecturas estándar ya recibidas están guardadas.") }
+            if (!repository.state.value.identityConfirmed || transport !== owner.link) throw error
+        } finally {
+            repository.update { it.copy(moduleHistorysBusy = false) }
         }
     }
 
@@ -850,7 +904,7 @@ class TripService : Service() {
         val supported = mutableSetOf<Int>()
         val waitingSince = SystemClock.elapsedRealtime()
         while (currentCoroutineContext().isActive) {
-            if (scanRequested) scanFaults(link, vehicle)
+            if (scanRequested) scanFaults(link, vehicle, liveEcus.snapshot().inventory.map { it.ecu }.toSet())
             val response = read("0100")
             if (StandardObdProtocol.hasData("0100", response)) {
                 engineAvailable = true
@@ -960,7 +1014,7 @@ class TripService : Service() {
             check(VehicleConnection.matches(vehicle, repository.activeVehicle)) { "La identidad o el protocolo del vehículo han cambiado; vuelve a conectar" }
             if (scanRequested || !firstLiveCycle && initialFaultRead && repository.beginOperation(AppOperation.SCAN_FAULTS)) {
                 initialFaultRead = false
-                scanFaults(link, vehicle)
+                scanFaults(link, vehicle, liveEcus.snapshot().inventory.map { it.ecu }.toSet())
                 fuelSelection = AutomaticFuelSelection(engine, lastSavedSource ?: preferred)
                 check(StandardObdProtocol.hasData("0100", requestStandard(link, "0100"))) { "El motor no confirma datos después de la lectura de averías" }
                 connection(ConnectionPhase.READY, "Lectura terminada. Los datos del motor continúan actualizándose.")
